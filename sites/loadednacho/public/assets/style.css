@@ -318,6 +318,7 @@ footer{margin-top:var(--sec-gap)}
 /* v8d contact anchor fallback */
 #contact{scroll-margin-top:72px}
 .nav nav .m-only{display:none}
+.nav nav a.m-only{padding:.25rem 0}
 @media (max-width:760px){body.open .nav nav .m-only{display:block;color:var(--orange);font-weight:800}}
 /* v46 nav: one type-led active signal. The four text links are ink at rest;
    hover is a short 1px ink rule on pointer-fine; scrollspy active is 800 weight,
