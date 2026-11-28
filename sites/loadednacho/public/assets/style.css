@@ -350,6 +350,9 @@ footer{margin-top:var(--sec-gap)}
   .nav nav a:not(.m-only):hover{color:var(--ink)}
   .nav nav a:not(.m-only):hover::after{transform:scaleX(.55)}
 }
+/* active keeps its full 2px rule on hover; the hover rule above is equal
+   specificity and later in source, so it needs an explicit override. */
+.nav nav a:not(.m-only).is-active:hover::after{transform:scaleX(1)}
 @media (max-width:760px){body.open .nav nav a{align-self:flex-start}.nav nav a.m-only{letter-spacing:.06em}}
 @media (prefers-reduced-motion:reduce){.nav nav a:not(.m-only),.nav nav a:not(.m-only)::before,.nav nav a:not(.m-only)::after{transition:none}}
 /* v10 footer/email accents */
