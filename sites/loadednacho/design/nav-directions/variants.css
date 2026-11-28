@@ -1,0 +1,94 @@
+/* Loaded Nacho nav directions — render-only.
+   Every rule is scoped to html[data-nav-variant] and .nav nav a. No .btn or shared
+   button rule is touched. Hover is pointer-fine only; .is-hover is the render/test
+   hook. At <=760 the links are the open mobile menu, so the active class is the
+   only persistent signal. */
+
+html[data-nav-variant] .nav nav a{
+  opacity:1;
+  text-shadow:none!important;
+  transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,font-weight .18s ease;
+}
+
+/* A — one restrained accent: cream at rest; cream text + orange rule on hover;
+   orange text + the same rule when active. No bloom, no per-link colours. */
+html[data-nav-variant="a"] .nav nav a{
+  color:color-mix(in srgb,var(--ink) 82%,var(--bg));
+}
+html[data-nav-variant="a"] .nav nav a::after{
+  content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;border-radius:2px;
+  background:var(--orange);transform:scaleX(0);transform-origin:left center;
+  transition:transform .18s ease;
+}
+html[data-nav-variant="a"] .nav nav a:is(.is-hover,:focus-visible)::after{transform:scaleX(1)}
+html[data-nav-variant="a"] .nav nav a:is(.is-hover,:focus-visible){color:var(--ink)}
+@media (hover:hover) and (pointer:fine){
+  html[data-nav-variant="a"] .nav nav a:hover{color:var(--ink)}
+  html[data-nav-variant="a"] .nav nav a:hover::after{transform:scaleX(1)}
+}
+html[data-nav-variant="a"] .nav nav a.is-active{color:var(--orange)}
+html[data-nav-variant="a"] .nav nav a.is-active::after{transform:scaleX(1)}
+html[data-nav-variant="a"] .nav nav a:focus-visible{outline:2px solid var(--orange);outline-offset:4px;border-radius:3px}
+
+/* B — no colour signal: ink stays ink. Hover is a short 1px rule at 400; active
+   is 800, a full 2px rule and a small ink dot. Nothing glows. */
+html[data-nav-variant="b"] .nav nav a{
+  color:color-mix(in srgb,var(--ink) 82%,var(--bg));
+  font-weight:400;
+}
+html[data-nav-variant="b"] .nav nav a::after{
+  content:"";position:absolute;left:0;right:0;bottom:-2px;height:1px;border-radius:2px;
+  background:currentColor;transform:scaleX(0);transform-origin:left center;
+  transition:transform .18s ease,height .18s ease;
+}
+html[data-nav-variant="b"] .nav nav a::before{
+  content:"";position:absolute;left:-10px;top:50%;width:5px;height:5px;border-radius:50%;
+  background:var(--ink);transform:translateY(-50%) scale(0);transition:transform .18s ease;
+}
+html[data-nav-variant="b"] .nav nav a:is(.is-hover,:focus-visible){color:var(--ink)}
+html[data-nav-variant="b"] .nav nav a:is(.is-hover,:focus-visible)::after{transform:scaleX(.55)}
+@media (hover:hover) and (pointer:fine){
+  html[data-nav-variant="b"] .nav nav a:hover{color:var(--ink)}
+  html[data-nav-variant="b"] .nav nav a:hover::after{transform:scaleX(.55)}
+}
+html[data-nav-variant="b"] .nav nav a.is-active{color:var(--ink);font-weight:800}
+html[data-nav-variant="b"] .nav nav a.is-active::after{height:2px;transform:scaleX(1)}
+html[data-nav-variant="b"] .nav nav a.is-active::before{transform:translateY(-50%) scale(1)}
+html[data-nav-variant="b"] .nav nav a:focus-visible{outline:2px solid var(--orange);outline-offset:4px;border-radius:3px}
+
+/* C — the pick: an editorial top rail. Text never leaves ink; hover raises a 12%
+   tick of the rail, active draws the full 3px orange rail above the word. No glow. */
+html[data-nav-variant="c"] .nav nav a{
+  color:color-mix(in srgb,var(--ink) 82%,var(--bg));
+}
+html[data-nav-variant="c"] .nav nav a::after{content:none;display:none}
+html[data-nav-variant="c"] .nav nav a::before{
+  content:"";position:absolute;left:0;right:0;top:-9px;height:3px;border-radius:0 0 2px 2px;
+  background:var(--orange);transform:scaleX(0);transform-origin:left center;
+  transition:transform .18s ease;
+}
+html[data-nav-variant="c"] .nav nav a:is(.is-hover,:focus-visible){color:var(--ink)}
+html[data-nav-variant="c"] .nav nav a:is(.is-hover,:focus-visible)::before{transform:scaleX(.12)}
+@media (hover:hover) and (pointer:fine){
+  html[data-nav-variant="c"] .nav nav a:hover{color:var(--ink)}
+  html[data-nav-variant="c"] .nav nav a:hover::before{transform:scaleX(.12)}
+}
+html[data-nav-variant="c"] .nav nav a.is-active{color:var(--ink)}
+html[data-nav-variant="c"] .nav nav a.is-active::before{transform:scaleX(1)}
+html[data-nav-variant="c"] .nav nav a:focus-visible{outline:2px solid var(--orange);outline-offset:4px;border-radius:3px}
+
+@media (prefers-reduced-motion:reduce){
+  html[data-nav-variant] .nav nav a,
+  html[data-nav-variant] .nav nav a::before,
+  html[data-nav-variant] .nav nav a::after{transition:none!important}
+}
+
+/* Render-only active hook: scrollspy owns .is-active, so the preview pins the
+   chosen state on a data attribute that the page script cannot remove. */
+html[data-nav-variant="a"] .nav nav a[data-nav-active]{color:var(--orange)}
+html[data-nav-variant="a"] .nav nav a[data-nav-active]::after{transform:scaleX(1)}
+html[data-nav-variant="b"] .nav nav a[data-nav-active]{color:var(--ink);font-weight:800}
+html[data-nav-variant="b"] .nav nav a[data-nav-active]::after{height:2px;transform:scaleX(1)}
+html[data-nav-variant="b"] .nav nav a[data-nav-active]::before{transform:translateY(-50%) scale(1)}
+html[data-nav-variant="c"] .nav nav a[data-nav-active]{color:var(--ink)}
+html[data-nav-variant="c"] .nav nav a[data-nav-active]::before{transform:scaleX(1)}

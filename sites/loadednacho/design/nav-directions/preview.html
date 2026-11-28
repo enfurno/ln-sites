@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0d0a0f}
+iframe{display:block;width:100%;height:100%;border:0}
+</style></head><body>
+<iframe id="site" title="Loaded Nacho nav direction preview"></iframe>
+<script>
+const q = new URLSearchParams(location.search);
+const f = document.getElementById('site');
+const variant = q.get('variant') || 'a';
+const theme = q.get('theme') || 'dark';
+const state = q.get('state') || 'rest';
+f.src = '/sites/loadednacho/public/?navrender=' + encodeURIComponent(variant + '-' + theme + '-' + state) + '#top';
+f.addEventListener('load', () => {
+  const d = f.contentDocument, w = f.contentWindow;
+  d.documentElement.dataset.navVariant = variant;
+  d.documentElement.dataset.theme = theme;
+  const l = d.createElement('link');
+  l.rel = 'stylesheet'; l.href = '/sites/loadednacho/design/nav-directions/variants.css';
+  d.head.appendChild(l);
+  const settle = d.createElement('style');
+  settle.textContent = '*,*::before,*::after{transition:none!important;animation:none!important}';
+  d.head.appendChild(settle);
+  d.querySelectorAll('.reveal').forEach(x => x.classList.add('in'));
+  if (innerWidth <= 760) d.body.classList.add('open');
+  const links = [...d.querySelectorAll('.nav nav a')];
+  links.forEach(a => a.classList.remove('is-active', 'is-hover'));
+  if (state === 'hover') { const a = d.querySelector('.nav nav a[href="#services"]'); if (a) a.classList.add('is-hover'); }
+  if (state === 'work') { const a = d.querySelector('.nav nav a[href="#work"]'); if (a) { a.setAttribute('data-nav-active','1'); a.classList.add('is-active'); } }
+  if (q.get('measure') === '1') {
+    setTimeout(() => {
+      const a = links[0], btn = d.querySelector('.nav .btn.sm'), nav = d.querySelector('.nav');
+      const cs = getComputedStyle(a), btnr = btn.getBoundingClientRect(), navr = nav.getBoundingClientRect();
+      const out = { variant, theme, state, vw: d.documentElement.clientWidth, vh: w.innerHeight,
+        header: { h: navr.height, top: navr.top }, btn: { x: btnr.x, y: btnr.y, w: btnr.width, h: btnr.height },
+        rest: { color: cs.color, weight: cs.fontWeight, shadow: cs.textShadow },
+        active: (() => { const x = d.querySelector('.nav nav a.is-active,[data-nav-active]'); if (!x) return null; const s = getComputedStyle(x); return { color: s.color, weight: s.fontWeight, shadow: s.textShadow }; })() };
+      document.title = 'READY:' + JSON.stringify(out);
+    }, 200);
+  }
+});
+</script></body></html>
