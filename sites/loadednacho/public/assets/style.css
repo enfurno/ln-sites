@@ -13,7 +13,7 @@ h1,h2,h3{font-weight:800;line-height:1.02;letter-spacing:-.02em}
 .nav{position:fixed;top:0;left:0;right:0;z-index:40;display:flex;align-items:center;gap:1rem;padding:.9rem 5vw;transition:background .3s,backdrop-filter .3s}
 .nav.solid{background:rgba(13,10,15,.78);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.06)}
 .brand{display:flex;align-items:center;gap:.6rem;font-weight:800;letter-spacing:.12em;font-size:.95rem}.brand b{color:var(--orange);margin-left:.3em}
-.nav nav{margin-left:auto;display:flex;gap:2rem;font-size:.9rem}.nav nav a{opacity:.8}.nav nav a:hover{opacity:1;color:var(--yellow)}
+.nav nav{margin-left:auto;display:flex;gap:2rem;font-size:.9rem}
 .burger{display:none;background:none;border:0;width:40px;height:40px;cursor:pointer}.burger i{display:block;height:2px;background:var(--ink);margin:7px 8px;transition:.3s}
 .hero{position:relative;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:7rem 5vw 0;overflow:hidden}
 .hero-in{position:relative;z-index:2;max-width:880px}
@@ -319,16 +319,38 @@ footer{margin-top:var(--sec-gap)}
 #contact{scroll-margin-top:72px}
 .nav nav .m-only{display:none}
 @media (max-width:760px){body.open .nav nav .m-only{display:block;color:var(--orange);font-weight:800}}
-/* v9 nav hover accents */
-.nav nav a{--nc:var(--orange);position:relative;padding:.25rem 0;opacity:.82;transition:color .2s ease,opacity .2s ease,text-shadow .2s ease}
-.nav nav a:nth-child(1){--nc:var(--orange)}.nav nav a:nth-child(2){--nc:var(--pink)}.nav nav a:nth-child(3){--nc:var(--lime)}.nav nav a:nth-child(4){--nc:var(--yellow)}.nav nav a.m-only{--nc:var(--orange)}
-.nav nav a::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;border-radius:2px;background:var(--nc);transform:scaleX(0);transform-origin:center;transition:transform .2s ease}
-.nav nav a:hover,.nav nav a:focus-visible,.nav nav a:active{opacity:1;color:var(--nc);text-shadow:0 0 12px color-mix(in srgb,var(--nc) 45%,transparent)}
-.nav nav a:hover::after,.nav nav a:focus-visible::after,.nav nav a:active::after{transform:scaleX(1)}
-.nav nav a:focus-visible{outline:none}
-@media (max-width:760px){body.open .nav nav a{align-self:flex-start}body.open .nav nav a.m-only{color:var(--orange)}}
-@media (prefers-reduced-motion:reduce){.nav nav a,.nav nav a::after{transition:none}}
-.nav nav a{font-weight:800;letter-spacing:.06em}
+/* v46 nav: one type-led active signal. The four text links are ink at rest;
+   hover is a short 1px ink rule on pointer-fine; scrollspy active is 800 weight,
+   a full 2px ink rule and a 5px dot. No per-link accents, no text-shadow. */
+.nav nav a:not(.m-only){
+  position:relative;padding:.25rem 0;opacity:1;
+  color:color-mix(in srgb,var(--ink) 82%,var(--bg));
+  font-weight:400;letter-spacing:.06em;text-shadow:none;
+  transition:color .18s ease;
+}
+.nav nav a:not(.m-only) .nav-t{display:inline-grid;grid-template-columns:max-content;align-items:center}
+.nav nav a:not(.m-only) .nav-t::before{content:attr(data-label);grid-area:1/1;font-weight:800;visibility:hidden;pointer-events:none}
+.nav nav a:not(.m-only) .nav-t>span{grid-area:1/1}
+.nav nav a:not(.m-only)::after{
+  content:"";position:absolute;left:0;right:0;bottom:-2px;height:1px;border-radius:2px;
+  background:currentColor;transform:scaleX(0);transform-origin:left center;
+  transition:transform .18s ease,height .18s ease;
+}
+.nav nav a:not(.m-only)::before{
+  content:"";position:absolute;left:-10px;top:50%;width:5px;height:5px;border-radius:50%;
+  background:var(--ink);transform:translateY(-50%) scale(0);transition:transform .18s ease;
+}
+.nav nav a:not(.m-only):focus-visible{color:var(--ink);outline:2px solid var(--orange);outline-offset:4px;border-radius:3px}
+.nav nav a:not(.m-only):focus-visible::after{transform:scaleX(.55)}
+.nav nav a:not(.m-only).is-active{color:var(--ink);font-weight:800}
+.nav nav a:not(.m-only).is-active::after{height:2px;transform:scaleX(1)}
+.nav nav a:not(.m-only).is-active::before{transform:translateY(-50%) scale(1)}
+@media (hover:hover) and (pointer:fine){
+  .nav nav a:not(.m-only):hover{color:var(--ink)}
+  .nav nav a:not(.m-only):hover::after{transform:scaleX(.55)}
+}
+@media (max-width:760px){body.open .nav nav a{align-self:flex-start}.nav nav a.m-only{letter-spacing:.06em}}
+@media (prefers-reduced-motion:reduce){.nav nav a:not(.m-only),.nav nav a:not(.m-only)::before,.nav nav a:not(.m-only)::after{transition:none}}
 /* v10 footer/email accents */
 .info a .hi,footer a .hi,.hi{color:var(--lime);font:inherit;letter-spacing:inherit;text-transform:none;display:inline;margin:0;width:auto;font-weight:inherit}
 footer .small .fn{color:var(--orange);font-weight:800}
@@ -382,8 +404,6 @@ footer .small .fn{color:var(--ink);font-weight:800}footer .small .fn b{color:var
 .about .pos-line a{color:inherit;font-weight:700;text-decoration:underline;text-decoration-color:#f7892b;text-decoration-thickness:2px;text-underline-offset:3px;transition:color .2s ease}.about .pos-line a:hover,.about .pos-line a:focus-visible{color:#f7892b}
 .num.cu,.nums-row b.cu{font-variant-numeric:tabular-nums;display:inline-block}
 /* scrollspy active link: same look as hover, so no shift */
-.nav nav a.is-active{opacity:1;color:var(--nc);text-shadow:0 0 12px color-mix(in srgb,var(--nc) 45%,transparent)}
-.nav nav a.is-active::after{transform:scaleX(1)}
 
 /* scrollspy: CTA ring while Contact is in view (outline keeps the box-shadow glow) */
 .nav .btn.sm{outline:2px solid transparent;outline-offset:3px;transition:transform .25s,background-position .6s,box-shadow .25s,outline-color .3s,outline-offset .3s}
@@ -475,7 +495,7 @@ input,select,textarea{border-radius:12px}
 .inline input{border-radius:12px 0 0 12px}
 /* nav links hover in the site orange rather than the yellow, which now reads
    as a highlight colour on cards only */
-.nav nav a:hover{color:var(--or)}
+
 @media (prefers-reduced-motion:reduce){.btn,.btn:hover,.btn:focus-visible,.btn.cta-dark:hover{transform:none;transition:none}}
 /* v40 fix: the new .btn.sm rule must not bring the header buttons back on
    phones — theme.css hides .nav > .btn below 760px */
