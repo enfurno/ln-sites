@@ -38,10 +38,10 @@ h1,h2,h3{font-weight:800;line-height:1.02;letter-spacing:-.02em}
 .card:hover{transform:translateY(-6px);border-color:var(--c)}.card:hover::before{opacity:.35}
 .ico{font-weight:800;color:var(--c);font-size:.9rem;letter-spacing:.1em;margin-bottom:3rem}.card h3{font-size:1.5rem;margin-bottom:.7rem}.card p{color:var(--mute);font-size:.95rem}
 .projects{overflow:hidden;width:100%;padding:1.05rem 0 1.9rem;position:relative;-webkit-mask:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent);mask:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent)}
-.proj{display:flex;flex-direction:column;background:var(--bg2);border-radius:24px;overflow:hidden;border:1.5px solid rgba(255,255,255,.12);transition:transform .35s,border-color .25s ease,box-shadow .35s ease;flex:0 0 min(420px,82vw)}.track{display:flex;gap:1.4rem;width:max-content;will-change:transform}
-.proj:hover{transform:scale(1.03);box-shadow:0 10px 22px -16px rgba(247,137,43,.6),0 0 12px -5px rgba(247,137,43,.5)}.shot{overflow:hidden;aspect-ratio:16/10}
+.proj{display:flex;flex-direction:column;background:var(--bg2);border-radius:24px;overflow:hidden;border:1.5px solid rgba(255,255,255,.12);transition:transform .35s,opacity .35s,border-color .25s ease,box-shadow .35s ease;flex:0 0 min(420px,82vw)}.track{display:flex;gap:1.4rem;width:max-content;will-change:transform}
+.proj:hover{transform:translateY(-4px);box-shadow:0 10px 22px -16px rgba(247,137,43,.6),0 0 12px -5px rgba(247,137,43,.5)}.shot{overflow:hidden;aspect-ratio:16/10}
 .projects .proj.reveal{opacity:1;transform:none}@media (prefers-reduced-motion:reduce){.projects .track{animation:none;flex-wrap:wrap}.projects{-webkit-mask:none;mask:none}}
-.shot img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .8s}.proj:hover .shot img{transform:scale(1.05)}
+.shot img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .8s}
 .meta{padding:1.4rem 1.6rem 1.6rem}.tag{font-size:.7rem;text-transform:uppercase;letter-spacing:.16em;color:var(--lime);font-weight:800}
 .meta h3{font-size:1.6rem;margin:.4rem 0}.meta p{color:var(--mute);font-size:.95rem}.go{display:inline-block;margin-top:.8rem;color:var(--yellow);font-weight:800;font-size:.9rem}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem}
@@ -545,3 +545,21 @@ input,select,textarea{border-radius:12px}
    margin: a margin grew the copy column and pushed the dashboard image and #work
    down 24px on a phone. Other .btn CTAs are untouched. */
 #mother-sauce .ms-blip .reveal > .btn{position:relative;top:1.5rem}
+
+/* PEEK-PAN (Eric's pick B): the work cards pan their full-page capture on hover.
+   Only object-position moves, so the 16:10 frame and the track's translateX never fight.
+   Desktop 6s linear after 250ms; leave returns in 400ms. Phones take one 3s pass at 55% in view.
+   Reduced motion keeps the top of the image and drops the lift and the dim. */
+.projects .proj .shot img{object-position:50% 0%;transition:object-position 400ms ease-out}
+@media (hover:hover) and (pointer:fine){
+ .projects .proj:hover,.projects .proj:focus-visible{transform:translateY(-4px)}
+ .projects .proj:hover .shot img,.projects .proj:focus-visible .shot img{object-position:50% 100%;transition:object-position 6s linear 250ms}
+ .projects .track:hover .proj:not(:hover),.projects .track:focus-within .proj:not(:focus-visible){opacity:.65}
+}
+@media (pointer:coarse){
+ .projects .proj.is-peeking .shot img{object-position:50% 100%;transition:object-position 3s linear}
+}
+@media (prefers-reduced-motion:reduce){
+ .projects .proj,.projects .proj:hover,.projects .proj:focus-visible{transform:none!important;opacity:1!important}
+ .projects .proj .shot img{object-position:50% 0%!important;transition:none!important}
+}
