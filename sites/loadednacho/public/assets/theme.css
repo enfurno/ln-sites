@@ -22,6 +22,8 @@
 [data-theme=light] .brand b{color:#e06f12}
 [data-theme=light] .marquee{background:rgba(250,246,239,.6);border-top-color:rgba(26,20,16,.08)}
 [data-theme=light] .card,[data-theme=light] .proj,[data-theme=light] .form{border-color:rgba(26,20,16,.09);box-shadow:0 1px 3px rgba(60,40,20,.06)}
+/* the light surface's resting shadow above would otherwise win over style.css .card:hover: keep the report-tile glow here too */
+[data-theme=light] .card:hover,[data-theme=light] .card:focus-within{border-color:var(--c);box-shadow:0 6px 22px -4px color-mix(in srgb,var(--c) 70%,transparent),0 0 18px -2px color-mix(in srgb,var(--c) 55%,transparent)}
 [data-theme=light] .stat,[data-theme=light] .lb-card{background:linear-gradient(160deg,#ffffff,#f4ede2);border-color:rgba(26,20,16,.09)}
 [data-theme=light] .lb-card{box-shadow:0 30px 80px rgba(60,40,20,.25)}
 [data-theme=light] .lightbox{background:rgba(60,45,30,.45)}
