@@ -166,7 +166,14 @@ footer{padding:3rem 5vw;border-top:1px solid rgba(255,255,255,.08);display:flex;
 .rx-mini .rx{font-size:9px;gap:.8em;pointer-events:none}.rx-mini .rx-kpis{grid-template-columns:repeat(3,1fr)}.rx-mini .rx-kpis .k:nth-child(n+4){display:none}.rx-mini .rx-kpis.three .k:nth-child(n+4){display:grid}
 .rx-mini .rx-flow{grid-template-columns:1fr;gap:.5em}.rx-mini .arr{transform:rotate(90deg);justify-self:center;font-size:1.3em;line-height:1}.rx-mini .rx-h .rx-d{display:none}
 .lightbox{position:fixed;inset:0;z-index:60;background:rgba(8,5,10,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;place-items:center;padding:4vw;animation:lbf .25s ease}.lightbox[hidden]{display:none}
-.lb-card{width:min(980px,100%);max-height:92vh;overflow:auto;background:linear-gradient(160deg,#1c1420,#120d15);border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:1.6rem 1.8rem 1.8rem;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 60px -20px var(--pink)}
+.lb-card{width:min(980px,100%);max-height:92vh;overflow:auto;background:linear-gradient(160deg,#1c1420,#120d15);border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:1.6rem 1.8rem 1.8rem;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+/* Report dialog back glow (Eric, 2026-12-07): the pink 60px halo behind .lb-card becomes the thin
+   rotating ring from mothersauce.app. One painted element, one blur, sized to the card; it sits at
+   z-index -1 inside the dialog stacking context, so it never covers the card or its text. The
+   neutral 0 30px 80px drop shadow stays, so the card still separates from the scrim. */
+.lightbox::before{content:"";position:absolute;left:54%;top:47%;width:min(1600px,160%);aspect-ratio:1;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:-1;filter:blur(18px);background:conic-gradient(from 0deg,transparent 0 38%,color-mix(in srgb,var(--orange) 55%,transparent) 44%,transparent 50%,transparent 64%,color-mix(in srgb,#b5e61d 45%,transparent) 70%,transparent 76%);animation:lbring 95s linear infinite}
+@keyframes lbring{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.lightbox::before{animation:none}}
 .lb-top{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.2rem}.lb-top h3{font-size:1.3rem;line-height:1.2}
 .lb-x{flex:none;width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.2);background:none;color:var(--ink);font-size:1.5rem;line-height:1;cursor:pointer}.lb-x:hover,.lb-x:focus-visible{border-color:var(--orange);color:var(--orange);outline:0;box-shadow:0 0 16px -2px var(--orange)}
 .lb-body .rx{font-size:clamp(14px,1.6vw,17px)}
