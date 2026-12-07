@@ -7,8 +7,17 @@ const lb=document.getElementById('lb'),lbB=lb.querySelector('.lb-body'),lbT=docu
 const rx=id=>document.getElementById(id).content.cloneNode(true);
 document.querySelectorAll('.rx-mini').forEach(m=>{m.appendChild(rx(m.dataset.rx));m.querySelectorAll('.rx-more').forEach(e=>e.remove())});
 function lbOpen(b){lbLast=b;lbB.replaceChildren(rx(b.dataset.rx));lbB.querySelectorAll('.k,.bub').forEach(t=>t.tabIndex=0);lbT.textContent=lbB.querySelector('.rx-t').textContent;lb.hidden=false;document.body.style.overflow='hidden';lb.querySelector('.lb-x').focus()}
-function lbClose(){lb.hidden=true;document.body.style.overflow='';lbLast&&lbLast.focus()}
+function lbClose(){lb.hidden=true;lbW.classList.remove('lit');document.body.style.overflow='';lbLast&&lbLast.focus()}
 document.querySelectorAll('[data-rx]').forEach(b=>b.addEventListener('click',()=>lbOpen(b)));
+/* Report dialog arc: the login's 1px conic follows the pointer around the card. Fine pointers only,
+   never under reduced motion (the CSS also forces it off), and the angle is taken from the card centre. */
+const lbW=lb.querySelector('.lb-wrap'),lbFine=matchMedia('(pointer:fine)'),lbRM=matchMedia('(prefers-reduced-motion: reduce)');
+function lbArc(e){if(lb.hidden||!lbFine.matches||lbRM.matches||(e.pointerType&&e.pointerType!=='mouse'))return;
+ const r=lbW.getBoundingClientRect(),a=(Math.atan2(e.clientX-(r.left+r.width/2),-(e.clientY-(r.top+r.height/2)))*180/Math.PI+360)%360;
+ lbW.style.setProperty('--a',a.toFixed(1)+'deg');lbW.classList.add('lit')}
+lb.addEventListener('pointermove',lbArc,{passive:true});
+lb.addEventListener('pointerleave',()=>lbW.classList.remove('lit'));
+addEventListener('blur',()=>lbW.classList.remove('lit'));
 lb.addEventListener('click',e=>{if(e.target===lb||e.target.closest('.lb-x'))lbClose()});
 addEventListener('keydown',e=>{if(lb.hidden)return;if(e.key==='Escape'){lbClose();return}
  if(e.key==='Tab'){const f=[...lb.querySelectorAll('button,a[href],[tabindex]:not([tabindex="-1"])')];const a=f[0],z=f[f.length-1];
