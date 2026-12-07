@@ -18,6 +18,18 @@ function lbArc(e){if(lb.hidden||!lbFine.matches||lbRM.matches||(e.pointerType&&e
 lb.addEventListener('pointermove',lbArc,{passive:true});
 lb.addEventListener('pointerleave',()=>lbW.classList.remove('lit'));
 addEventListener('blur',()=>lbW.classList.remove('lit'));
+/* Service cards: the same 1px conic follows the pointer on each of the four main-page cards. The
+   angle is taken from the card's own centre; the band is painted by .card::after. */
+const svcCards=[...document.querySelectorAll('.cards .card')],svcFine=matchMedia('(pointer:fine)'),svcRM=matchMedia('(prefers-reduced-motion: reduce)');
+if(svcCards.length&&svcFine.matches&&!svcRM.matches){
+ let svcLive=null;
+ const svcAngle=(c,e)=>{const r=c.getBoundingClientRect();return (Math.atan2(e.clientX-(r.left+r.width/2),-(e.clientY-(r.top+r.height/2)))*180/Math.PI+360)%360};
+ svcCards.forEach(c=>{
+  c.addEventListener('pointermove',e=>{if(e.pointerType&&e.pointerType!=='mouse')return;svcLive=c;c.style.setProperty('--a',svcAngle(c,e).toFixed(1)+'deg')},{passive:true});
+  c.addEventListener('pointerleave',()=>{if(svcLive===c){svcLive=null;c.style.removeProperty('--a')}});
+ });
+ addEventListener('blur',()=>{if(svcLive){svcLive.style.removeProperty('--a');svcLive=null}});
+}
 lb.addEventListener('click',e=>{if(e.target===lb||e.target.closest('.lb-x'))lbClose()});
 addEventListener('keydown',e=>{if(lb.hidden)return;if(e.key==='Escape'){lbClose();return}
  if(e.key==='Tab'){const f=[...lb.querySelectorAll('button,a[href],[tabindex]:not([tabindex="-1"])')];const a=f[0],z=f[f.length-1];
