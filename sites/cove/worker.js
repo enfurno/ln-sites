@@ -637,13 +637,35 @@ function __lnTsHtml(r, env, keepDays) {
 }
 
 // HTML validator: a repeat visit revalidates (304) instead of downloading the page again.
-// The body here is final (bridge/contact injection done), so the hash is exactly what a browser
-// would store. The tag is weak on purpose: while Email Obfuscation or Replace Insecure JS is on
-// for the zone, Cloudflare removes or weakens a strong ETag on text/html, which is why the
-// earlier strong tag never reached a browser (Cache > Using ETag Headers with Cloudflare).
+//
+// Two validators, and the second one is the one that survives. While Email Obfuscation, Automatic
+// HTTPS Rewrites or Replace Insecure JS is on for the zone, Cloudflare removes an ETag from
+// text/html, so that tag never reaches a browser. A date describes when the content last changed,
+// not what its bytes are, so a rewrite does not invalidate it: measured on canrocks through a zone
+// with the same three features on, the last-modified header arrived, the exact date was answered
+// with 304 and 0 bytes, and a later date got the whole page.
+//
+// The date is not a clock. It is derived from the bytes of the served HTML, so a contact, phone,
+// social, hours or copy change moves it by itself and nothing has to be remembered or bumped. Those
+// dates do not run forward, so a conditional is answered only when the date matches exactly; any
+// other date, earlier or later, gets the whole page.
+// HEAD is intentionally untagged: there is no body to hash, so a value invented for a HEAD would
+// not match the GET.
+//
 // cache-control stays no-cache (store it, revalidate every time). no-transform is NOT used:
 // it told Cloudflare to leave the HTML alone but it also switched off Brotli/zstd compression,
-// which cost 11x the transfer size on the first view. A weak tag is what keeps the validator.
+// which cost 11x the transfer size on the first view.
+// A stable date per content version, from the first four hash bytes. The window is fixed and its
+// last second is 2026-09-09, so the date never claims the future; with 10^9 slots two different
+// pages share a date once in a thousand million, which is the point of the width: a shared date
+// would mean a stale page passing as current, and that is a wrong phone number.
+function lnContentDate(d) {
+  const n = ((d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3]) >>> 0;
+  const EPOCH = 788918400;       // 1995-01-01T00:00:00Z, fixed forever
+  const RANGE = 1000000000;      // a thousand million seconds: two pages share a date once in 10^9
+  return EPOCH + (n % RANGE);
+}
+
 async function lnTag(req, r) {
   if (!r || r.webSocket || r.status === 101) return r;
   const ct = r.headers.get('content-type') || '';
@@ -657,8 +679,18 @@ async function lnTag(req, r) {
   h.set('etag', tag);
   h.set('cache-control', 'no-cache');
   h.delete('content-length');
-  const inm = (req.headers.get('if-none-match') || '').split(',').map(s => s.trim().replace(/^W\//, ''));
-  if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  const stamp = lnContentDate(d);
+  h.set('last-modified', new Date(stamp * 1000).toUTCString());
+  // If-None-Match wins when both arrive (RFC 9110 13.1.2). A browser normally sends only the date,
+  // because the tag was removed from the 200 it stored.
+  const inmRaw = req.headers.get('if-none-match');
+  if (inmRaw !== null) {
+    const inm = inmRaw.split(',').map(s => s.trim().replace(/^W\//, ''));
+    if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  } else {
+    const ims = Date.parse(req.headers.get('if-modified-since') || '');
+    if (Number.isFinite(ims) && Math.floor(ims / 1000) === stamp) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  }
   return new Response(body, { status: r.status, statusText: r.statusText, headers: h });
 }
 
