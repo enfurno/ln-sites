@@ -39,6 +39,10 @@ for (const [site, token] of Object.entries(TOKENS)) {
   for (const file of pages(dir)) {
     const rel = path.relative(ROOT, file);
     const html = fs.readFileSync(file, 'utf8');
+    if (!/<\/head>/i.test(html)) {
+      problems.push(rel + ': no </head>, so the tag position cannot be checked');
+      continue;
+    }
     const head = html.split(/<\/head>/i)[0];
     const tags = (head.match(TAG) || []);
 
@@ -69,6 +73,12 @@ assert.ok(tpl.includes("'" + SRC + "'"), 'feast/toc template uses the unversione
 assert.ok(!/beacon\.min\.js\/v[a-f0-9]{20,}/.test(tpl), 'feast/toc template has no versioned beacon path');
 assert.ok(!/CF_BEACON_SHA|integrity=" \+/.test(tpl), 'feast/toc template no longer emits an integrity hash');
 assert.match(tpl, /data-cf-beacon=\\'\{?"?token/, 'feast/toc template emits a token-only data-cf-beacon');
+
+// A page silently dropped from the token map would otherwise go unchecked.
+const EXPECTED_PAGES = 36;
+if (checked !== EXPECTED_PAGES) {
+  problems.push('checked ' + checked + ' pages, expected ' + EXPECTED_PAGES + ' (a site directory or page is missing)');
+}
 
 if (problems.length) {
   console.error(problems.join('\n'));
