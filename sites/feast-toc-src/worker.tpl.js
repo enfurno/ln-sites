@@ -6,6 +6,11 @@ const MS = 'https://mothersauce.app';
 const TTL = 300, NEG = 60;
 const mem = new Map();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Cloudflare Web Analytics beacon, baked into the head per zone token. The edge injects this same
+// tag when a page lacks it, and that rewrite strips the ETag, so the page carries it itself.
+const CF_BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092';
+const CF_BEACON_SHA = 'sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==';
+const cfBeacon = tok => tok ? '<script type="module" src="' + CF_BEACON_SRC + '" integrity="' + CF_BEACON_SHA + '" data-cf-beacon=\'{"version":"2024.11.0","token":"' + tok + '","r":1,"spa":2}\' crossorigin="anonymous"></script>' : '';
 
 async function ms(path, ctx) {
   const url = MS + path, now = Date.now(), m = mem.get(url);
@@ -227,7 +232,7 @@ function page(url, d) {
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="${CFG.fonts}" rel="stylesheet">
 ${ld.map(x => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('')}
-<style>${themeCss(th)}${css.replace(/__PATTERN__/g, '/img/' + CFG.img.pattern + '.webp')}</style></head><body>
+<style>${themeCss(th)}${css.replace(/__PATTERN__/g, '/img/' + CFG.img.pattern + '.webp')}</style>${cfBeacon(CFG.analyticsToken)}</head><body>
 <div class="pv" data-pv>Preview only. Not the live site.</div>
 ${body}
 <script>${PAGE_JS}</script>
