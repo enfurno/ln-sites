@@ -68,9 +68,10 @@ for (const site of SITES) {
     if (first.status !== 200) fails.push(`${site}: first response ${first.status}, expected 200`);
     // Weak on purpose: a strong tag on text/html is what Cloudflare was stripping.
     if (!/^W\/"[0-9a-f]{32}"$/.test(etag)) fails.push(`${site}: etag ${JSON.stringify(etag)} is not a weak 32-hex tag`);
+    // no-cache only: no-transform would stop Cloudflare compressing the HTML (11x the bytes).
     const cc = first.headers.get('cache-control') || '';
     if (!/\bno-cache\b/.test(cc)) fails.push(`${site}: cache-control ${JSON.stringify(cc)} lost no-cache`);
-    if (!/no-transform/.test(cc)) fails.push(`${site}: cache-control ${JSON.stringify(cc)} lost no-transform`);
+    if (/no-transform/.test(cc)) fails.push(`${site}: cache-control ${JSON.stringify(cc)} disables edge compression`);
     if (!body.includes('<html')) fails.push(`${site}: first body is not the HTML page`);
 
     // Injection itself cannot be checked here: HTMLRewriter is a runtime API that node lacks, so
