@@ -36,6 +36,7 @@ jobs:
           node sites/loadednacho/test-work.mjs
           node tools/offers.mjs --check
           node tools/test-offers.mjs
+          node tools/test-etag.mjs
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
