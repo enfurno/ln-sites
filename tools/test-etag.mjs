@@ -60,6 +60,10 @@ const fails = [];
 
 for (const site of SITES) {
   try {
+    const src = await (await import('fs/promises')).readFile(path.join(ROOT, 'sites', site, 'worker.js'), 'utf8');
+    // The content date is being rolled out one site at a time, so only a worker that emits it is
+    // held to the date assertions. The tag assertions hold everywhere.
+    const hasDate = src.includes("h.set('last-modified'");
     const mod = await import('file://' + path.join(ROOT, 'sites', site, 'worker.js') + '?t=' + Date.now());
     const first = await mod.default.fetch(new Request('https://example.com/', { headers: { accept: 'text/html' } }), env, ctx);
     const etag = first.headers.get('etag') || '';
@@ -98,6 +102,57 @@ for (const site of SITES) {
     }), env, ctx);
     if (star.status !== 304) fails.push(`${site}: If-None-Match * gave ${star.status}, expected 304`);
 
+    // Last-Modified is the validator Cloudflare leaves alone: the date must be a real past date, a
+    // repeat carrying that date must 304 with no body, and any other date must get the whole page.
+    const lm = first.headers.get('last-modified') || '';
+    if (hasDate && !lm) fails.push(`${site}: no last-modified on the 200`);
+    if (lm) {
+      const lmMs = Date.parse(lm);
+      if (!Number.isFinite(lmMs)) fails.push(`${site}: last-modified ${JSON.stringify(lm)} is not a date`);
+      else if (lmMs > Date.now()) fails.push(`${site}: last-modified ${lm} is in the future`);
+
+      const ims = await mod.default.fetch(new Request('https://example.com/', {
+        headers: { accept: 'text/html', 'if-modified-since': lm },
+      }), env, ctx);
+      if (ims.status !== 304) fails.push(`${site}: If-Modified-Since gave ${ims.status}, expected 304`);
+      if ((await ims.text()).length !== 0) fails.push(`${site}: an If-Modified-Since 304 carried a body`);
+
+      // The dates do not run forward, so a different date is not "older": it must get the page.
+      const other = await mod.default.fetch(new Request('https://example.com/', {
+        headers: { accept: 'text/html', 'if-modified-since': 'Mon, 01 Dec 2025 00:00:00 GMT' },
+      }), env, ctx);
+      const otherBody = await other.text();
+      if (other.status !== 200) fails.push(`${site}: a different date gave ${other.status}, expected 200`);
+      if (!otherBody.includes('<html')) fails.push(`${site}: a different date had no page in it`);
+
+      // If-None-Match wins when both arrive (RFC 9110 13.1.2), so a stale tag must not be rescued
+      // by the date.
+      const both = await mod.default.fetch(new Request('https://example.com/', {
+        headers: { accept: 'text/html', 'if-none-match': '"deadbeefdeadbeefdeadbeefdeadbeef"', 'if-modified-since': lm },
+      }), env, ctx);
+      if (both.status !== 200) fails.push(`${site}: a stale tag plus a current date gave ${both.status}, expected 200`);
+
+      // The point of a content date: when an injected value changes, the date must move on its own
+      // and the date a browser still holds must stop producing a 304. Replaying the same date would
+      // prove nothing about a stale contact block.
+      const close = MS.site.locations[0].hours[0].close;
+      MS.site.locations[0].hours[0].close = close === '22:30' ? '21:00' : '22:30';
+      try {
+        const mod2 = await import('file://' + path.join(ROOT, 'sites', site, 'worker.js') + '?mut=' + Date.now());
+        const changed = await mod2.default.fetch(new Request('https://example.com/', { headers: { accept: 'text/html' } }), env, ctx);
+        const lm2 = changed.headers.get('last-modified') || '';
+        if (!lm2) fails.push(`${site}: no last-modified after an injected value changed`);
+        else if (lm2 === lm) fails.push(`${site}: the date did not move when an injected value changed`);
+        const stale = await mod2.default.fetch(new Request('https://example.com/', {
+          headers: { accept: 'text/html', 'if-modified-since': lm },
+        }), env, ctx);
+        if (stale.status !== 200) fails.push(`${site}: a stale date after a content change gave ${stale.status}, expected 200`);
+        if (!(await stale.text()).includes('<html')) fails.push(`${site}: the stale-date response had no page in it`);
+      } finally {
+        MS.site.locations[0].hours[0].close = close;
+      }
+    }
+
     // HEAD has no body to hash, so it must not advertise an ETag that would not match the GET.
     const head = await mod.default.fetch(new Request('https://example.com/', {
       method: 'HEAD', headers: { accept: 'text/html' },
@@ -118,4 +173,4 @@ if (fails.length) {
   console.error(`test-etag: ${fails.length} failure(s)`);
   process.exit(1);
 }
-process.stdout.write(`test-etag: ok (${SITES.length} sites, weak validator on 200 then an empty 304)`);
+process.stdout.write(`test-etag: ok (${SITES.length} sites, weak tag and empty 304; where a content date is emitted it moves with an injected change and refuses a stale date)`);
