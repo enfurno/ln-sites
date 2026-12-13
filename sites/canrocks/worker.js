@@ -299,8 +299,9 @@ function __lnSec(r) { if (!r || r.webSocket || r.status === 101) return r; let o
 // would store. The tag is weak on purpose: while Email Obfuscation or Replace Insecure JS is on
 // for the zone, Cloudflare removes or weakens a strong ETag on text/html, which is why the
 // earlier strong tag never reached a browser (Cache > Using ETag Headers with Cloudflare).
-// cache-control keeps no-cache (store it, revalidate every time) and adds no-transform so
-// Cloudflare leaves the HTML alone and the page stored is the page this worker produced.
+// cache-control stays no-cache (store it, revalidate every time). no-transform is NOT used:
+// it told Cloudflare to leave the HTML alone but it also switched off Brotli/zstd compression,
+// which cost 11x the transfer size on the first view. A weak tag is what keeps the validator.
 async function lnTag(req, r) {
   if (!r || r.webSocket || r.status === 101) return r;
   const ct = r.headers.get('content-type') || '';
@@ -312,7 +313,7 @@ async function lnTag(req, r) {
   const tag = 'W/"' + Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '"';
   const h = new Headers(r.headers);
   h.set('etag', tag);
-  h.set('cache-control', 'no-cache, no-transform');
+  h.set('cache-control', 'no-cache');
   h.delete('content-length');
   const inm = (req.headers.get('if-none-match') || '').split(',').map(s => s.trim().replace(/^W\//, ''));
   if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
