@@ -159,17 +159,27 @@ for (const [w, c] of Object.entries(brands)) {
   (c.stations || []).forEach(s => s.img && names.add(s.img));
   (c.chapters || []).forEach(s => s.img && names.add(s.img));
   const IMG = {}; for (const n of names) IMG[n] = fs.readFileSync(R('images/' + n + '.webp')).toString('base64');
-  const code = tpl.replace('__CFG__', JSON.stringify(c)).replace('__IMG__', JSON.stringify(IMG));
-  fs.writeFileSync(`dist/${w}.js`, code);
-  fs.writeFileSync(path.join(ROOT, `dist/${w}.meta.json`), JSON.stringify({
-    worker: w,                      // the ONLY worker this bundle may be uploaded to
-    compatibility_date: COMPAT_DATE,
-    bindings: BINDINGS[w] || [],
-    bytes: code.length,
-    sha256: crypto.createHash('sha256').update(code).digest('hex'),
-    built_head: BUILT_HEAD,
-    built_from: 'sites/feast-toc-src',
-  }, null, 2) + '\n');
-  console.log(w, (code.length / 1024 / 1024).toFixed(2) + ' MB');
+  const base = tpl.replace('__CFG__', JSON.stringify(c)).replace('__IMG__', JSON.stringify(IMG));
+  // One template, two artifacts. The preview keeps the banner and its 28px offset; the
+  // production build drops the div and zeroes --pvh so the fixed header, drawer, hero
+  // padding and the 760px layout all close up to the top edge. Nothing else differs.
+  const render = (preview) => base
+    .replace('__PVBANNER__', preview ? '<div class="pv" data-pv>Preview only. Not the live site.</div>' : '')
+    .replace(/__PVH__/g, preview ? '28px' : '0px');
+  const write = (worker, code) => {
+    fs.writeFileSync(`dist/${worker}.js`, code);
+    fs.writeFileSync(path.join(ROOT, `dist/${worker}.meta.json`), JSON.stringify({
+      worker,                       // the ONLY worker this bundle may be uploaded to
+      compatibility_date: COMPAT_DATE,
+      bindings: BINDINGS[worker === PRODUCTION[w] ? w : worker] || [],
+      bytes: code.length,
+      sha256: crypto.createHash('sha256').update(code).digest('hex'),
+      built_head: BUILT_HEAD,
+      built_from: 'sites/feast-toc-src',
+    }, null, 2) + '\n');
+    console.log(worker, (code.length / 1024 / 1024).toFixed(2) + ' MB');
+  };
+  write(w, render(true));
+  write(PRODUCTION[w], render(false));
 }
 console.log('ok');

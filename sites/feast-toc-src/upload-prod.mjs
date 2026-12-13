@@ -23,8 +23,8 @@ const REPO = path.resolve(HERE, '../..');
 
 // Client word -> the built brand and the worker that serves the live host.
 const TARGETS = {
-  feast: { brand: 'feast-preview', worker: 'feast-loadednacho', host: 'feastbuffetok.com' },
-  tasteofchina: { brand: 'toc-preview', worker: 'tasteofchina-loadednacho', host: 'tasteofchinaok.com' },
+  feast: { worker: 'feast-loadednacho', host: 'feastbuffetok.com' },
+  tasteofchina: { worker: 'tasteofchina-loadednacho', host: 'tasteofchinaok.com' },
 };
 
 const argv = process.argv.slice(2);
@@ -45,8 +45,10 @@ if (!operator || operator.length < 2 || operator.length > 80 || /[\r\n]/.test(op
 }
 if (!fs.existsSync(path.join(REPO, '.git'))) die('not a git checkout, refusing to prove the build is from a merged head');
 
-const bundlePath = path.join(HERE, 'dist', target.brand + '.js');
-const metaPath = path.join(HERE, 'dist', target.brand + '.meta.json');
+// The production artifact, named after the production worker. build.mjs writes it without the
+// preview banner; the preview artifact beside it keeps the banner.
+const bundlePath = path.join(HERE, 'dist', target.worker + '.js');
+const metaPath = path.join(HERE, 'dist', target.worker + '.meta.json');
 if (!fs.existsSync(metaPath)) die('missing ' + path.relative(REPO, metaPath) + ' — run `node build.mjs` first');
 if (!fs.existsSync(bundlePath)) die('missing ' + path.relative(REPO, bundlePath) + ' — run `node build.mjs` first');
 
@@ -54,12 +56,14 @@ let meta;
 try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); }
 catch (e) { die('metadata is not valid JSON: ' + e.message); }
 
-if (meta.worker !== target.brand) die('metadata names "' + meta.worker + '" but ' + client + ' needs "' + target.brand + '"');
+if (meta.worker !== target.worker) die('metadata names "' + meta.worker + '" but ' + client + ' needs "' + target.worker + '"');
 if (!Array.isArray(meta.bindings)) die('metadata has no bindings array; refusing to upload and drop bindings');
 if (!meta.compatibility_date) die('metadata has no compatibility_date');
 
 const code = fs.readFileSync(bundlePath, 'utf8');
 if (!code.includes('export default')) die('the bundle does not look like a worker module');
+if (code.includes('data-pv')) die('this bundle still carries the preview banner; refusing to ship it to ' + target.host);
+if (!/--pvh:0px/.test(code)) die('this bundle does not zero --pvh; refusing to ship a 28px gap to ' + target.host);
 
 const sha = crypto.createHash('sha256').update(code).digest('hex');
 if (meta.sha256 !== sha) die('bundle sha256 ' + sha.slice(0, 12) + '… does not match metadata; rebuild instead of editing dist');
