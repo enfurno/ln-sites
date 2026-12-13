@@ -8,9 +8,12 @@ const mem = new Map();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Cloudflare Web Analytics beacon, baked into the head per zone token. The edge injects this same
 // tag when a page lacks it, and that rewrite strips the ETag, so the page carries it itself.
-const CF_BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092';
-const CF_BEACON_SHA = 'sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==';
-const cfBeacon = tok => tok ? '<script type="module" src="' + CF_BEACON_SRC + '" integrity="' + CF_BEACON_SHA + '" data-cf-beacon=\'{"version":"2024.11.0","token":"' + tok + '","r":1,"spa":2}\' crossorigin="anonymous"></script>' : '';
+// Unversioned URL on purpose: the versioned build posts to /cdn-cgi/rum on our own host, which the
+// Worker owns, so it 404s and records nothing. The unversioned beacon posts to
+// https://cloudflareinsights.com/cdn-cgi/rum. No integrity or crossorigin: a pinned hash on a
+// moving URL breaks the script.
+const CF_BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
+const cfBeacon = tok => tok ? '<script type="module" src="' + CF_BEACON_SRC + '" data-cf-beacon=\'{"token":"' + tok + '"}\'></script>' : '';
 
 async function ms(path, ctx) {
   const url = MS + path, now = Date.now(), m = mem.get(url);
