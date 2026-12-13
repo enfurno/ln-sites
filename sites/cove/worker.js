@@ -636,6 +636,15 @@ function __lnTsHtml(r, env, keepDays) {
   return rw.transform(r);
 }
 
+// DRAFT (2026-12-13): Last-Modified is the validator Cloudflare leaves alone. It strips an ETag
+// from text/html while Email Obfuscation / Automatic HTTPS Rewrites / Replace Insecure JS are on,
+// but a date describes when the content last changed, not its bytes, so a rewrite does not
+// invalidate it (measured on pages.mothersauce.app, same three features on: the page came back
+// obfuscated, kept last-modified, and answered If-Modified-Since with 304 and 0 bytes).
+// LN_BUILT must be bumped whenever this file changes; a Mother Sauce contact or social change is
+// NOT covered by it, so a browser can hold an older injected block until the next deploy.
+const LN_BUILT = 'Sun, 13 Dec 2026 23:40:00 GMT';
+
 // HTML validator: a repeat visit revalidates (304) instead of downloading the page again.
 // The body here is final (bridge/contact injection done), so the hash is exactly what a browser
 // would store. The tag is weak on purpose: while Email Obfuscation or Replace Insecure JS is on
@@ -657,8 +666,18 @@ async function lnTag(req, r) {
   h.set('etag', tag);
   h.set('cache-control', 'no-cache');
   h.delete('content-length');
-  const inm = (req.headers.get('if-none-match') || '').split(',').map(s => s.trim().replace(/^W\//, ''));
-  if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  const built = Date.parse(LN_BUILT);
+  if (Number.isFinite(built)) h.set('last-modified', new Date(built).toUTCString());
+  // If-None-Match wins when present (RFC 9110 13.1.2); a browser normally sends only the date here,
+  // because Cloudflare removed the tag from the 200.
+  const inmRaw = req.headers.get('if-none-match');
+  if (inmRaw !== null) {
+    const inm = inmRaw.split(',').map(s => s.trim().replace(/^W\//, ''));
+    if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  } else if (Number.isFinite(built)) {
+    const ims = Date.parse(req.headers.get('if-modified-since') || '');
+    if (Number.isFinite(ims) && Math.floor(ims / 1000) >= Math.floor(built / 1000)) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  }
   return new Response(body, { status: r.status, statusText: r.statusText, headers: h });
 }
 

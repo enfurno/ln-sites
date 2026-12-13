@@ -98,6 +98,29 @@ for (const site of SITES) {
     }), env, ctx);
     if (star.status !== 304) fails.push(`${site}: If-None-Match * gave ${star.status}, expected 304`);
 
+    // Last-Modified is the validator Cloudflare leaves alone, so If-Modified-Since must work and a
+    // date the browser stored before this deploy must still get the whole page back.
+    const lm = first.headers.get('last-modified') || '';
+    if (!lm) fails.push(`${site}: no last-modified on the 200`);
+    else {
+      const ims = await mod.default.fetch(new Request('https://example.com/', {
+        headers: { accept: 'text/html', 'if-modified-since': lm },
+      }), env, ctx);
+      if (ims.status !== 304) fails.push(`${site}: If-Modified-Since gave ${ims.status}, expected 304`);
+      if ((await ims.text()).length !== 0) fails.push(`${site}: an If-Modified-Since 304 carried a body`);
+      const older = await mod.default.fetch(new Request('https://example.com/', {
+        headers: { accept: 'text/html', 'if-modified-since': 'Mon, 01 Dec 2025 00:00:00 GMT' },
+      }), env, ctx);
+      const olderBody = await older.text();
+      if (older.status !== 200) fails.push(`${site}: a stale If-Modified-Since gave ${older.status}, expected 200`);
+      if (!olderBody.includes('<html')) fails.push(`${site}: a stale If-Modified-Since had no body`);
+      // If-None-Match wins when both arrive (RFC 9110), so a stale tag must not be rescued by the date.
+      const both = await mod.default.fetch(new Request('https://example.com/', {
+        headers: { accept: 'text/html', 'if-none-match': '"deadbeefdeadbeefdeadbeefdeadbeef"', 'if-modified-since': lm },
+      }), env, ctx);
+      if (both.status !== 200) fails.push(`${site}: a stale tag plus a current date gave ${both.status}, expected 200`);
+    }
+
     // HEAD has no body to hash, so it must not advertise an ETag that would not match the GET.
     const head = await mod.default.fetch(new Request('https://example.com/', {
       method: 'HEAD', headers: { accept: 'text/html' },
@@ -118,4 +141,4 @@ if (fails.length) {
   console.error(`test-etag: ${fails.length} failure(s)`);
   process.exit(1);
 }
-process.stdout.write(`test-etag: ok (${SITES.length} sites, weak validator on 200 then an empty 304)`);
+process.stdout.write(`test-etag: ok (${SITES.length} sites, weak ETag and Last-Modified on the 200, empty 304 for both conditional forms)`);
