@@ -41,6 +41,9 @@ const modsToc = {
 const brands = {
   'feast-preview': {
     slug: 'feastbuffet', name: 'Feast Buffet', titleTail: 'All-you-can-eat buffet in Oklahoma', cuisine: ['Asian', 'Buffet'],
+    // Cloudflare Web Analytics token for the feastbuffetok.com zone; baked into the head so the
+    // edge does not inject the beacon (injection rewrites the HTML and strips the ETag).
+    analyticsToken: 'c21b994d345f447684b24c8dd9d7200d',
     tagline: 'Every craving, one table.',
     lead: 'Pho built to order, sushi coming off the board, a Mongolian grill that turns your bowl into a wall of flame, hibachi and a dessert line worth pacing yourself for. Six stations, one price, in Oklahoma City and Midwest City.',
     desc: 'Feast Buffet in Oklahoma City and Midwest City: all-you-can-eat pho, sushi, Mongolian grill, hibachi and dessert. One price, and room for the whole family.',
@@ -79,6 +82,9 @@ const brands = {
   },
   'toc-preview': {
     slug: 'tasteofchina', name: 'Taste of China', titleTail: 'Chinese buffet in South Oklahoma City', cuisine: ['Chinese', 'Buffet'],
+    // Cloudflare Web Analytics token for the tasteofchinaok.com zone; baked into the head so the
+    // edge does not inject the beacon (injection rewrites the HTML and strips the ETag).
+    analyticsToken: '54efa20de2274ccd9fddcbf081461f84',
     tagline: "South OKC's family table.",
     lead: 'A red-lacquer room on South Western where the sushi is cut behind glass, the Mongolian grill takes your bowl and hands back fire, and the chocolate fountain settles the dessert question. All you can eat, with room for every generation.',
     desc: 'Taste of China in South Oklahoma City: all-you-can-eat sushi, a Mongolian grill, Chinese classics and a chocolate fountain. Made for big family tables.',
