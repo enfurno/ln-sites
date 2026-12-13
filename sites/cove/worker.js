@@ -636,9 +636,13 @@ function __lnTsHtml(r, env, keepDays) {
   return rw.transform(r);
 }
 
-// Strong ETag for HTML: a repeat visit revalidates (304) instead of downloading the page again.
-// The body here is final (bridge/contact injection done), so the hash covers exactly what a
-// browser would store. cache-control stays no-cache: store it, revalidate every time.
+// HTML validator: a repeat visit revalidates (304) instead of downloading the page again.
+// The body here is final (bridge/contact injection done), so the hash is exactly what a browser
+// would store. The tag is weak on purpose: while Email Obfuscation or Replace Insecure JS is on
+// for the zone, Cloudflare removes or weakens a strong ETag on text/html, which is why the
+// earlier strong tag never reached a browser (Cache > Using ETag Headers with Cloudflare).
+// cache-control keeps no-cache (store it, revalidate every time) and adds no-transform so
+// Cloudflare leaves the HTML alone and the page stored is the page this worker produced.
 async function lnTag(req, r) {
   if (!r || r.webSocket || r.status === 101) return r;
   const ct = r.headers.get('content-type') || '';
@@ -647,13 +651,13 @@ async function lnTag(req, r) {
   if (req.method !== 'GET') return r; // HEAD carries no body here, so a hash of it would not match the GET
   const body = new Uint8Array(await r.arrayBuffer());
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
-  const tag = '"' + Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '"';
+  const tag = 'W/"' + Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '"';
   const h = new Headers(r.headers);
   h.set('etag', tag);
-  h.set('cache-control', 'no-cache');
+  h.set('cache-control', 'no-cache, no-transform');
   h.delete('content-length');
   const inm = (req.headers.get('if-none-match') || '').split(',').map(s => s.trim().replace(/^W\//, ''));
-  if (inm.includes('*') || inm.includes(tag)) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
   return new Response(body, { status: r.status, statusText: r.statusText, headers: h });
 }
 
