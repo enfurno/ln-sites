@@ -314,12 +314,14 @@ function __lnSec(r) { if (!r || r.webSocket || r.status === 101) return r; let o
 // cache-control stays no-cache (store it, revalidate every time). no-transform is NOT used:
 // it told Cloudflare to leave the HTML alone but it also switched off Brotli/zstd compression,
 // which cost 11x the transfer size on the first view. A weak tag is what keeps the validator.
-// A stable date per content version, from the first four hash bytes. The window is fixed in the
-// past, so the date never claims the future, and two different pages collide once in 34.6 million.
+// A stable date per content version, from the first four hash bytes. The window is fixed and its
+// last second is 2026-09-18, so the date never claims the future; with 10^9 slots two different
+// pages share a date once in a thousand million, which is the point of the width: a shared date
+// would mean a stale page passing as current, and that is a wrong phone number.
 function lnContentDate(d) {
   const n = ((d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3]) >>> 0;
-  const EPOCH = 1735689600;      // 2025-01-01T00:00:00Z, fixed forever
-  const RANGE = 400 * 86400;     // 400 days of slots
+  const EPOCH = 788918400;       // 1995-01-01T00:00:00Z, fixed forever
+  const RANGE = 1000000000;      // a thousand million seconds: two pages share a date once in 10^9
   return EPOCH + (n % RANGE);
 }
 

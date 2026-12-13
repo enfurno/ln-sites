@@ -118,12 +118,16 @@ for (const site of SITES) {
       if ((await ims.text()).length !== 0) fails.push(`${site}: an If-Modified-Since 304 carried a body`);
 
       // The dates do not run forward, so a different date is not "older": it must get the page.
-      const other = await mod.default.fetch(new Request('https://example.com/', {
-        headers: { accept: 'text/html', 'if-modified-since': 'Mon, 01 Dec 2025 00:00:00 GMT' },
-      }), env, ctx);
-      const otherBody = await other.text();
-      if (other.status !== 200) fails.push(`${site}: a different date gave ${other.status}, expected 200`);
-      if (!otherBody.includes('<html')) fails.push(`${site}: a different date had no page in it`);
+      // Both directions are checked, because an earlier date alone would still pass under the RFC
+      // "not modified since" rule, and that rule is exactly what a later date would break.
+      for (const [label, when] of [['earlier', 'Mon, 01 Dec 1997 00:00:00 GMT'], ['later', 'Wed, 01 Jan 2031 00:00:00 GMT']]) {
+        const other = await mod.default.fetch(new Request('https://example.com/', {
+          headers: { accept: 'text/html', 'if-modified-since': when },
+        }), env, ctx);
+        const otherBody = await other.text();
+        if (other.status !== 200) fails.push(`${site}: a date ${label} than ours gave ${other.status}, expected 200 (an RFC "not modified since" rule has crept in)`);
+        if (!otherBody.includes('<html')) fails.push(`${site}: a date ${label} than ours had no page in it`);
+      }
 
       // If-None-Match wins when both arrive (RFC 9110 13.1.2), so a stale tag must not be rescued
       // by the date.
