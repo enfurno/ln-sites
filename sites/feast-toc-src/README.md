@@ -27,6 +27,10 @@ them; the only path is the confirm-gated workflow:
 - In GitHub: Actions -> **upload-feast-toc** -> Run workflow, branch `main`, confirm
   word `upload-production`, then type the client (`feast` or `tasteofchina`) and your
   name as operator.
+- `node build.mjs` writes two artifacts per client: `dist/<preview>.js` keeps the orange
+  "Preview only" banner and its 28px offset, and `dist/<prod-worker>.js` has no `.pv` element and
+  `--pvh: 0px`. Only the production artifact is ever uploaded to a live host; `upload-prod.mjs`
+  refuses a bundle that still contains `data-pv`.
 - The job rebuilds both bundles on that head and calls
   `node upload-prod.mjs <client> --operator "<name>"`. The script refuses a bundle
   whose sha256 does not match its metadata, and a metadata `built_head` that is not

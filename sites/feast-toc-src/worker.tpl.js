@@ -233,7 +233,7 @@ function page(url, d) {
 <link href="${CFG.fonts}" rel="stylesheet">
 ${ld.map(x => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('')}
 <style>${themeCss(th)}${css.replace(/__PATTERN__/g, '/img/' + CFG.img.pattern + '.webp')}</style>${cfBeacon(CFG.analyticsToken)}</head><body>
-<div class="pv" data-pv>Preview only. Not the live site.</div>
+__PVBANNER__
 ${body}
 <script>${PAGE_JS}</script>
 <script>${FORM_JS}</script>
@@ -346,7 +346,7 @@ const FEAST_CSS = `*,*:before,*:after{box-sizing:border-box;border-radius:0!impo
 .loc{border-radius:var(--r-l)!important}
 .locs{overflow:hidden}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-:root{--max:1340px;--g:max(24px,calc((100vw - var(--max))/2));--pvh:28px;--hh:76px;
+:root{--max:1340px;--g:max(24px,calc((100vw - var(--max))/2));--pvh:__PVH__;--hh:76px;
 --s1:8px;--s2:16px;--s3:24px;--s4:40px;--s5:64px;--s6:clamp(76px,8.4vw,136px);--s7:clamp(96px,11vw,180px);
 --t-h2:clamp(40px,5.4vw,88px);--t-h3:clamp(30px,3.4vw,48px);--t-h4:clamp(22px,2.2vw,30px);--t-b:15px;--lh-b:1.62;--msr:44ch;--msr-wide:56ch;--num-col:64px;
 --line:rgba(244,239,230,.16);--line2:rgba(244,239,230,.08);--warm:rgba(244,239,230,.72);--ease:cubic-bezier(.22,.61,.36,1)}
@@ -904,7 +904,7 @@ const TOC_CSS = `*,*:before,*:after{box-sizing:border-box;border-radius:0!import
 .frame .imw{border-radius:3px!important}
 .stamp{border-radius:9px!important}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-:root{--strip:96px;--max:1200px;--col:670px;--g:clamp(24px,4.4vw,68px);--pvh:28px;--hh:80px;
+:root{--strip:96px;--max:1200px;--col:670px;--g:clamp(24px,4.4vw,68px);--pvh:__PVH__;--hh:80px;
 --s1:8px;--s2:16px;--s3:24px;--s4:40px;--s5:64px;--s6:clamp(80px,9vw,140px);--s7:clamp(104px,12vw,190px);
 --hair:rgba(20,17,15,.22);--ease:cubic-bezier(.22,.61,.36,1);
 --t-h2:clamp(38px,4.4vw,64px);--t-h3:clamp(34px,3.6vw,52px);--t-h4:clamp(24px,2.6vw,34px);--t-b:var(--fs);--msr:36ch;--msr-wide:52ch;--num-col:46px}
