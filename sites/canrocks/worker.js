@@ -294,4 +294,25 @@ const __lnSecInner = {
 // ---- LN security headers (Oct 26, 2026) ----
 const __LN_SEC = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self' https://mothersauce.app https://portal.loadednacho.com", 'referrer-policy': 'strict-origin-when-cross-origin' };
 function __lnSec(r) { if (!r || r.webSocket || r.status === 101) return r; let o = r; try { for (const [k, v] of Object.entries(__LN_SEC)) o.headers.set(k, v) } catch { o = new Response(r.body, r); for (const [k, v] of Object.entries(__LN_SEC)) o.headers.set(k, v) } return o }
-export default { ...__lnSecInner, async fetch(req, env, ctx) { return lnBridgeHtml(__lnSec(await __lnSecInner.fetch(req, env, ctx)), env) } };
+// Strong ETag for HTML: a repeat visit revalidates (304) instead of downloading the page again.
+// The body here is final (bridge/contact injection done), so the hash covers exactly what a
+// browser would store. cache-control stays no-cache: store it, revalidate every time.
+async function lnTag(req, r) {
+  if (!r || r.webSocket || r.status === 101) return r;
+  const ct = r.headers.get('content-type') || '';
+  if (!/^text\/html/i.test(ct)) return r;
+  if (r.status !== 200) return r;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return r;
+  const body = new Uint8Array(await r.arrayBuffer());
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+  const tag = '"' + Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '"';
+  const h = new Headers(r.headers);
+  h.set('etag', tag);
+  h.set('cache-control', 'no-cache');
+  h.delete('content-length');
+  const inm = (req.headers.get('if-none-match') || '').split(',').map(s => s.trim().replace(/^W\//, ''));
+  if (inm.includes(tag)) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  return new Response(body, { status: r.status, statusText: r.statusText, headers: h });
+}
+
+export default { ...__lnSecInner, async fetch(req, env, ctx) { return lnTag(req, await lnBridgeHtml(__lnSec(await __lnSecInner.fetch(req, env, ctx)), env)) } };
