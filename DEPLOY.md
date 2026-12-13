@@ -48,7 +48,7 @@ The token and account id are read from the environment. They are not stored in t
 
 ## Hand uploads (`feast`, `toc`)
 
-These two are built and uploaded by hand from `sites/feast-toc-src`: `node build.mjs` writes `dist/feast-preview.js` and `dist/toc-preview.js`, each its own upload unit, plus a `dist/deploy-<name>.js` runner. Three things the upload must get right:
+These two are built and uploaded by hand from `sites/feast-toc-src`: `node build.mjs` writes `dist/feast-preview.js` and `dist/toc-preview.js`, each its own upload unit, and records `sha256` and `built_head` in the matching `.meta.json`. Production uploads go through **Actions -> upload-feast-toc -> Run workflow** with the confirm word `upload-production` plus the client and operator; the job rebuilds on the chosen head and runs `node upload-prod.mjs`, which refuses a stale `dist` (head or hash mismatch). `upload.mjs` stays preview-only. Three things the upload must get right:
 
 - **The worker name is the production one** (`feast-loadednacho`, `tasteofchina-loadednacho`), not the `dist` file name. The generated runner defaults to production; `WORKER_NAME=...` overrides it.
 - **Bindings come from `BINDINGS` in `build.mjs`**, not from the dashboard. The upload replaces the worker's bindings with that list, so a binding added in Cloudflare is wiped by the next upload.

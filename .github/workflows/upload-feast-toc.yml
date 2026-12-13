@@ -15,8 +15,16 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: 'Type exactly: upload-previews'
+        description: 'upload-previews, or upload-production (production also needs the client and operator below)'
         required: true
+        type: string
+      client:
+        description: 'Production only: feast or tasteofchina'
+        required: false
+        type: string
+      operator:
+        description: 'Production only: your name; recorded with the upload'
+        required: false
         type: string
 
 permissions:
@@ -57,3 +65,56 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node upload.mjs toc-preview
+  # Production, by hand only. Never on push, never from a pull request. A stray click cannot
+  # ship: the confirm word, the client word and the operator name all have to be typed, the
+  # branch has to be main, and upload-prod.mjs refuses a dist that was not built from this head.
+  upload-production:
+    if: github.event.inputs.confirm == 'upload-production' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: upload-feast-toc-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build both bundles from this head
+        working-directory: sites/feast-toc-src
+        run: node build.mjs
+
+      - name: Check the client and operator were named
+        env:
+          CLIENT: ${{ inputs.client }}
+          OPERATOR: ${{ inputs.operator }}
+        run: |
+          case "$CLIENT" in
+            feast|tasteofchina) ;;
+            *) echo "client must be 'feast' or 'tasteofchina' (got '$CLIENT')" >&2; exit 2 ;;
+          esac
+          if [ "${#OPERATOR}" -lt 2 ]; then echo "operator name is required" >&2; exit 2; fi
+
+      - name: Upload ${{ inputs.client }} to production
+        env:
+          CLIENT: ${{ inputs.client }}
+          OPERATOR: ${{ inputs.operator }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node sites/feast-toc-src/upload-prod.mjs "$CLIENT" --operator "$OPERATOR"
+
+      - name: Record the upload
+        if: always()
+        run: |
+          {
+            echo "### Feast/TOC production upload"
+            echo ""
+            echo "- client: \`${{ inputs.client }}\`"
+            echo "- operator: ${{ inputs.operator }}"
+            echo "- head: \`${{ github.sha }}\`"
+            echo "- result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"

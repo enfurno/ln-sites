@@ -1,8 +1,14 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'url';
 // Paths are relative to this file so a build runs from the repo (no /workspace tree needed).
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(ROOT, '../..');
+// The commit this build came from. The production upload refuses a dist whose head does not match
+// the checked-out branch, so a stale build cannot be shipped by a stray click.
+const BUILT_HEAD = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO }).toString().trim(); } catch { return null; } })();
 const R = p => path.join(ROOT, p);
 const ICONS = JSON.parse(fs.readFileSync(R('icons/inline.json'), 'utf8'));
 const L = f => fs.readFileSync(R('logos/' + f), 'utf8').replace(/<\?xml[^>]*>/, '').replace(/\s(width|height)="[^"]*"/g, (m, a, o) => o < 200 ? m : '').replace('<svg', '<svg role="img"');
@@ -160,6 +166,8 @@ for (const [w, c] of Object.entries(brands)) {
     compatibility_date: COMPAT_DATE,
     bindings: BINDINGS[w] || [],
     bytes: code.length,
+    sha256: crypto.createHash('sha256').update(code).digest('hex'),
+    built_head: BUILT_HEAD,
     built_from: 'sites/feast-toc-src',
   }, null, 2) + '\n');
   console.log(w, (code.length / 1024 / 1024).toFixed(2) + ' MB');

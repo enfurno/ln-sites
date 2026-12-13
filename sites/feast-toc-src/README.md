@@ -18,6 +18,22 @@ Two preview workers are served from this folder's output: `feast-preview` and
 - In GitHub: Actions → **upload-feast-toc** → Run workflow, typing
   `upload-previews` in the confirm box. That workflow builds and uploads both brands.
 
+## Uploading (production, by hand)
+
+The two live hosts (`feastbuffetok.com`, `tasteofchinaok.com`) run the production
+workers `feast-loadednacho` and `tasteofchina-loadednacho`. Nothing in git deploys
+them; the only path is the confirm-gated workflow:
+
+- In GitHub: Actions -> **upload-feast-toc** -> Run workflow, branch `main`, confirm
+  word `upload-production`, then type the client (`feast` or `tasteofchina`) and your
+  name as operator.
+- The job rebuilds both bundles on that head and calls
+  `node upload-prod.mjs <client> --operator "<name>"`. The script refuses a bundle
+  whose sha256 does not match its metadata, and a metadata `built_head` that is not
+  the checkout's HEAD, so a stale `dist` cannot ship.
+- One client per run. Check the live host for exactly one `cloudflareinsights` tag
+  in the head afterwards, and report the operator, head and script id.
+
 Rollback: a PUT adds a new version and Cloudflare keeps the previous deployments, so
 `GET /accounts/<id>/workers/scripts/<name>/deployments` lists them and
 `POST …/deployments` with the previous `versions` puts it back. The simpler undo is a
