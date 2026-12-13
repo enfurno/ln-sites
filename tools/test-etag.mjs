@@ -44,8 +44,11 @@ globalThis.fetch = async (url) => {
   return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
 };
 
+// Mutable so a content change can be simulated for every site, including the ones whose injection
+// path needs HTMLRewriter and therefore does not run here at all.
+let assetHtml = HTML;
 const env = {
-  ASSETS: { fetch: async () => new Response(HTML, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) },
+  ASSETS: { fetch: async () => new Response(assetHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) },
   DB: { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}) }) }) },
   PORTAL: {
     fetch: async (url) => {
@@ -136,24 +139,33 @@ for (const site of SITES) {
       }), env, ctx);
       if (both.status !== 200) fails.push(`${site}: a stale tag plus a current date gave ${both.status}, expected 200`);
 
-      // The point of a content date: when an injected value changes, the date must move on its own
-      // and the date a browser still holds must stop producing a 304. Replaying the same date would
-      // prove nothing about a stale contact block.
+      // The point of a content date: when what the worker serves changes, the date must move on its
+      // own and the date a browser still holds must stop producing a 304. Replaying the same date
+      // would prove nothing about a stale contact block. Two changes are tried, because a site whose
+      // injection needs HTMLRewriter (absent in node) does not render injected values here:
+      //   1. the served page itself changes (works for every site);
+      //   2. an injected value changes (only asserted where the fixture shows the injection).
+      const changes = [['the served page', () => { assetHtml = HTML + '<!-- changed -->'; }]];
+      const showsInjection = body.includes('hello@example.com');
       const close = MS.site.locations[0].hours[0].close;
-      MS.site.locations[0].hours[0].close = close === '22:30' ? '21:00' : '22:30';
-      try {
-        const mod2 = await import('file://' + path.join(ROOT, 'sites', site, 'worker.js') + '?mut=' + Date.now());
-        const changed = await mod2.default.fetch(new Request('https://example.com/', { headers: { accept: 'text/html' } }), env, ctx);
-        const lm2 = changed.headers.get('last-modified') || '';
-        if (!lm2) fails.push(`${site}: no last-modified after an injected value changed`);
-        else if (lm2 === lm) fails.push(`${site}: the date did not move when an injected value changed`);
-        const stale = await mod2.default.fetch(new Request('https://example.com/', {
-          headers: { accept: 'text/html', 'if-modified-since': lm },
-        }), env, ctx);
-        if (stale.status !== 200) fails.push(`${site}: a stale date after a content change gave ${stale.status}, expected 200`);
-        if (!(await stale.text()).includes('<html')) fails.push(`${site}: the stale-date response had no page in it`);
-      } finally {
-        MS.site.locations[0].hours[0].close = close;
+      if (showsInjection) changes.push(['an injected value', () => { MS.site.locations[0].hours[0].close = close === '22:30' ? '21:00' : '22:30'; }]);
+      for (const [what, mutate] of changes) {
+        mutate();
+        try {
+          const mod2 = await import('file://' + path.join(ROOT, 'sites', site, 'worker.js') + '?mut=' + Date.now() + '&' + Math.random());
+          const changed = await mod2.default.fetch(new Request('https://example.com/', { headers: { accept: 'text/html' } }), env, ctx);
+          const lm2 = changed.headers.get('last-modified') || '';
+          if (!lm2) fails.push(`${site}: no last-modified after ${what} changed`);
+          else if (lm2 === lm) fails.push(`${site}: the date did not move when ${what} changed`);
+          const stale = await mod2.default.fetch(new Request('https://example.com/', {
+            headers: { accept: 'text/html', 'if-modified-since': lm },
+          }), env, ctx);
+          if (stale.status !== 200) fails.push(`${site}: a stale date after ${what} changed gave ${stale.status}, expected 200`);
+          if (!(await stale.text()).includes('<html')) fails.push(`${site}: the stale-date response had no page in it`);
+        } finally {
+          assetHtml = HTML;
+          MS.site.locations[0].hours[0].close = close;
+        }
       }
     }
 
