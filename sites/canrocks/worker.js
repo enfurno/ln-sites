@@ -302,7 +302,7 @@ async function lnTag(req, r) {
   const ct = r.headers.get('content-type') || '';
   if (!/^text\/html/i.test(ct)) return r;
   if (r.status !== 200) return r;
-  if (req.method !== 'GET' && req.method !== 'HEAD') return r;
+  if (req.method !== 'GET') return r; // HEAD carries no body here, so a hash of it would not match the GET
   const body = new Uint8Array(await r.arrayBuffer());
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
   const tag = '"' + Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '"';
@@ -311,7 +311,7 @@ async function lnTag(req, r) {
   h.set('cache-control', 'no-cache');
   h.delete('content-length');
   const inm = (req.headers.get('if-none-match') || '').split(',').map(s => s.trim().replace(/^W\//, ''));
-  if (inm.includes(tag)) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  if (inm.includes('*') || inm.includes(tag)) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
   return new Response(body, { status: r.status, statusText: r.statusText, headers: h });
 }
 

@@ -40,6 +40,18 @@ for (const site of SITES) {
     if (secondBody.length !== 0) fails.push(`${site}: 304 carried ${secondBody.length} bytes of body`);
     if (second.headers.get('etag') !== etag) fails.push(`${site}: 304 etag differs from the 200 etag`);
 
+    // If-None-Match: * means "any stored representation", so it must 304 as well.
+    const star = await mod.default.fetch(new Request('https://example.com/', {
+      headers: { accept: 'text/html', 'if-none-match': '*' },
+    }), env, ctx);
+    if (star.status !== 304) fails.push(`${site}: If-None-Match * gave ${star.status}, expected 304`);
+
+    // HEAD has no body to hash, so it must not advertise an ETag that would not match the GET.
+    const head = await mod.default.fetch(new Request('https://example.com/', {
+      method: 'HEAD', headers: { accept: 'text/html' },
+    }), env, ctx);
+    if (head.headers.get('etag')) fails.push(`${site}: HEAD advertised an ETag`);
+
     // A non-HTML asset must keep whatever validator the asset layer gave it.
     const cssEnv = { ...env, ASSETS: { fetch: async () => new Response('body{}', { status: 200, headers: { 'content-type': 'text/css', etag: '"asset"' } }) } };
     const css = await mod.default.fetch(new Request('https://example.com/assets/style.css'), cssEnv, ctx).catch(() => null);
