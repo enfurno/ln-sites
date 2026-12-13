@@ -315,7 +315,7 @@ function __lnSec(r) { if (!r || r.webSocket || r.status === 101) return r; let o
 // it told Cloudflare to leave the HTML alone but it also switched off Brotli/zstd compression,
 // which cost 11x the transfer size on the first view. A weak tag is what keeps the validator.
 // A stable date per content version, from the first four hash bytes. The window is fixed and its
-// last second is 2026-09-18, so the date never claims the future; with 10^9 slots two different
+// last second is 2026-09-09, so the date never claims the future; with 10^9 slots two different
 // pages share a date once in a thousand million, which is the point of the width: a shared date
 // would mean a stale page passing as current, and that is a wrong phone number.
 function lnContentDate(d) {
