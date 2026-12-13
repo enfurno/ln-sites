@@ -99,7 +99,7 @@ jobs:
           esac
           if [ "${#OPERATOR}" -lt 2 ]; then echo "operator name is required" >&2; exit 2; fi
 
-      - name: Upload ${{ inputs.client }} to production
+      - name: Upload the named client to production
         env:
           CLIENT: ${{ inputs.client }}
           OPERATOR: ${{ inputs.operator }}
@@ -109,12 +109,17 @@ jobs:
 
       - name: Record the upload
         if: always()
+        env:
+          CLIENT: ${{ inputs.client }}
+          OPERATOR: ${{ inputs.operator }}
+          HEAD_SHA: ${{ github.sha }}
+          RESULT: ${{ job.status }}
         run: |
           {
             echo "### Feast/TOC production upload"
             echo ""
-            echo "- client: \`${{ inputs.client }}\`"
-            echo "- operator: ${{ inputs.operator }}"
-            echo "- head: \`${{ github.sha }}\`"
-            echo "- result: ${{ job.status }}"
+            echo "- client: ${CLIENT:0:40}"
+            echo "- operator: ${OPERATOR:0:80}"
+            echo "- head: ${HEAD_SHA}"
+            echo "- result: ${RESULT}"
           } >> "$GITHUB_STEP_SUMMARY"
