@@ -38,6 +38,7 @@ jobs:
           node tools/test-offers.mjs
           node tools/test-etag.mjs
           node tools/test-beacon.mjs
+          node tools/test-targets.mjs
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -67,14 +68,15 @@ jobs:
             echo "No changes under sites/{loadednacho,meiji,cove,canrocks}/. Nothing to deploy."
             exit 0
           fi
+          scope=$(mktemp)
+          node tools/deploylib.mjs scope > "$scope"
           for site in "${sites[@]}"; do
-            case "$site" in
-              loadednacho|meiji|cove|canrocks|rexters) ;;
-              *)
-                echo "refusing to deploy unexpected site: $site" >&2
-                exit 2
-                ;;
-            esac
+            # The target's own scope decides, not a list typed into this file: a new site added to
+            # the config must not trip a hard-coded whitelist on an unrelated merge.
+            if ! grep -qx "$site" "$scope"; then
+              echo "refusing to deploy site outside this target's scope: $site" >&2
+              exit 2
+            fi
             echo "Deploying $site"
             node tools/deploylib.mjs deploy "$site"
             node tools/test-bridge.mjs "$site"

@@ -1,0 +1,29 @@
+{
+  "_doc": "Deploy targets for the same site code. 'personal' serves every zone that exists today and is the default, so nothing changes for it. 'agency' is the business Cloudflare account where NEW sites are born (Eric, 2026-12-14): no existing zone moves, and a site only joins it by being listed in sites[]. A Workers route binds only zones in the account that owns the script, which is why the account is a target and not a flag.",
+  "_create_doc": "create_on_missing is false everywhere a script must already exist: a missing script is a fault to report, not a blank page to fill in. Only the agency target creates, because a new site is supposed to have no live script yet. On personal, freshness and smoke measure the real domain, so creating a worker there could report green while nothing live changed.",
+  "_env_doc": "token_env and account_env are the environment variable names. account_id is the fallback when account_env is unset. GitHub Actions supplies them from repository secrets; a workstation never needs them.",
+  "personal": {
+    "account_id": "1dff9fd00b30d94667191b97494a1fbe",
+    "token_env": "CLOUDFLARE_API_TOKEN",
+    "account_env": "CLOUDFLARE_ACCOUNT_ID",
+    "worker_suffix": "",
+    "sites": null,
+    "create_on_missing": false,
+    "note": "All five production sites and every live zone. Default target; unchanged behaviour."
+  },
+  "agency": {
+    "account_id": "c430c37a5bc0fd4e33716cfb20cc8bd7",
+    "token_env": "CLOUDFLARE_AGENCY_TOKEN",
+    "account_env": "CLOUDFLARE_AGENCY_ACCOUNT_ID",
+    "worker_suffix": "-agency",
+    "sites": [],
+    "create_on_missing": true,
+    "skip_live_checks": true,
+    "blocked_bindings": {
+      "d1:DB": "no D1 database exists in the business account yet; ln-portal and loadednacho-leads still live in the personal account, and the agency token has no D1 Edit",
+      "service:PORTAL": "the ln-portal service does not exist in the business account, and a service binding cannot cross accounts",
+      "r2_bucket:RESUMES": "no R2 bucket exists in the business account yet, and the agency token has no R2 Edit"
+    },
+    "note": "New sites only, listed in sites[]. Empty today: the account holds one pending zone (sighaus.com) and one script (sighaus). A site whose config needs a blocked binding is refused until that binding exists there, because a deploy that silently drops DB or PORTAL would serve pages whose forms and hours calls fail."
+  }
+}

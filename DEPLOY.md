@@ -25,6 +25,57 @@ The Cloudflare token stays in GitHub Actions. No token is needed on a working ma
 This workflow applies to `enfurno/ln-sites` only. Mother Sauce merges under the same rule — green and mergeable, squash, no approval — per its own `.clinerules`, and deploys by hand with `node deploy.mjs` on that merge commit.
 
 
+## Two deploy targets
+
+The same site code deploys to two Cloudflare accounts, because a Workers route binds only zones
+that live in the account that owns the script.
+
+| target | account | serves | worker name |
+| --- | --- | --- | --- |
+| `personal` (default) | `1dff9fd0…` | every zone that exists today | unchanged, e.g. `meiji-loadednacho` |
+| `agency` | `c430c37a…` (business) | **new sites only** | `-agency` suffix, e.g. `meiji-loadednacho-agency` |
+
+Eric's decision on 2026-12-14: **existing sites stay in the personal account, and every new site is
+created in the business account.** Nothing moves, and a site joins `agency` only by being listed in
+`tools/targets.json`. The default target is untouched by any of this: `node tools/deploylib.mjs
+dry-run` and `deploy <site>` behave exactly as before.
+
+```bash
+node tools/deploylib.mjs dry-run                     # personal, as always
+node tools/deploylib.mjs --target agency dry-run     # the business account
+node tools/deploylib.mjs --target agency deploy <site>
+```
+
+The agency target refuses a site for two reasons, both on purpose:
+
+1. The site is not in `sites[]` in `tools/targets.json`.
+2. The site's config needs a binding that does not exist in that account yet. Today that is
+   `d1:DB`, `service:PORTAL` and `r2_bucket:RESUMES`: `ln-portal` and `loadednacho-leads` live in
+   the personal account, and a service binding cannot cross accounts. A deploy that silently
+   dropped them would serve pages whose forms and hours calls fail, which is worse than not
+   deploying. Eric's answer on 2026-12-14 is **asset-only for now**: new sites carry no DB and no
+   R2, and duplicating `ln-portal` plus a D1 in the business account is deferred, not scheduled.
+   The agency token has no D1 Edit and no R2 Edit either, so those bindings could not be created
+   there even if the decision changed.
+
+A site whose first deploy has no live script yet is created from its config, not from a dashboard
+copy: `d1` bindings need `database_id`, `r2_bucket` needs `bucket_name`, `plain_text` needs `text`,
+and a `secret_text` binding is refused because secrets are set after the script exists.
+
+### What the second target needs before a new site can go live there
+
+1. `CLOUDFLARE_AGENCY_TOKEN` and `CLOUDFLARE_AGENCY_ACCOUNT_ID` as repository secrets. The token is
+   scoped to the business account: Zone Read, DNS Edit, Workers Scripts Edit, Workers Routes Edit,
+   Account Settings Read.
+2. The repository variable `AGENCY_DEPLOY` set to `on`. Until then the agency workflow is skipped
+   and a merge deploys to the personal account only.
+3. The zone added in the business account, with its records imported and compared (never the
+   dashboard auto-scan: it invents proxied address records and drops the `www` alias).
+4. The route `<newdomain>/*` created **once**, by hand or by a reviewed script: this pipeline never
+   creates routes, exactly as for the personal account.
+5. Any binding the site's worker actually uses. A site with no `env.DB` and no `env.PORTAL` needs
+   none, and is the only kind that can deploy there today.
+
 ## Secrets
 
 Add these repository secrets (Settings → Secrets and variables → Actions):
