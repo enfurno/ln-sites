@@ -20,9 +20,9 @@
     "create_on_missing": true,
     "skip_live_checks": true,
     "blocked_bindings": {
-      "d1:DB": "no D1 database exists in the business account yet; ln-portal and loadednacho-leads still live in the personal account",
+      "d1:DB": "no D1 database exists in the business account yet; ln-portal and loadednacho-leads still live in the personal account, and the agency token has no D1 Edit",
       "service:PORTAL": "the ln-portal service does not exist in the business account, and a service binding cannot cross accounts",
-      "r2_bucket:RESUMES": "no R2 bucket exists in the business account yet"
+      "r2_bucket:RESUMES": "no R2 bucket exists in the business account yet, and the agency token has no R2 Edit"
     },
     "note": "New sites only, listed in sites[]. Empty today: the account holds one pending zone (sighaus.com) and one script (sighaus). A site whose config needs a blocked binding is refused until that binding exists there, because a deploy that silently drops DB or PORTAL would serve pages whose forms and hours calls fail."
   }

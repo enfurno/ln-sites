@@ -53,7 +53,10 @@ The agency target refuses a site for two reasons, both on purpose:
    `d1:DB`, `service:PORTAL` and `r2_bucket:RESUMES`: `ln-portal` and `loadednacho-leads` live in
    the personal account, and a service binding cannot cross accounts. A deploy that silently
    dropped them would serve pages whose forms and hours calls fail, which is worse than not
-   deploying.
+   deploying. Eric's answer on 2026-12-14 is **asset-only for now**: new sites carry no DB and no
+   R2, and duplicating `ln-portal` plus a D1 in the business account is deferred, not scheduled.
+   The agency token has no D1 Edit and no R2 Edit either, so those bindings could not be created
+   there even if the decision changed.
 
 A site whose first deploy has no live script yet is created from its config, not from a dashboard
 copy: `d1` bindings need `database_id`, `r2_bucket` needs `bucket_name`, `plain_text` needs `text`,
