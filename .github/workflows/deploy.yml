@@ -38,6 +38,7 @@ jobs:
           node tools/test-offers.mjs
           node tools/test-etag.mjs
           node tools/test-beacon.mjs
+          node tools/test-targets.mjs
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

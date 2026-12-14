@@ -1,0 +1,90 @@
+# Second deploy target: NEW sites in the business Cloudflare account c430c37a5bc0fd4e33716cfb20cc8bd7.
+# Existing zones never move and stay in the personal account; see tools/targets.json and DEPLOY.md.
+#
+# Off by default. It runs only when the repository variable AGENCY_DEPLOY is exactly "on", so a
+# merge today deploys to the personal account only, exactly as before. Set that variable once the
+# agency secrets exist and the first new site is ready.
+#
+# Required repository secrets (they do not exist yet):
+#   CLOUDFLARE_AGENCY_TOKEN       scoped to c430c37a…: Zone Read, DNS Edit, Workers Scripts Edit,
+#                                 Workers Routes Edit, Account Settings Read
+#   CLOUDFLARE_AGENCY_ACCOUNT_ID  c430c37a5bc0fd4e33716cfb20cc8bd7
+#
+# This workflow never runs `wrangler deploy` and never creates a route: routes are a one-time,
+# per-new-site step, because a route only binds a zone that already lives in this account.
+
+name: deploy-agency
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Site key from tools/sites.config.json
+        required: true
+      confirm:
+        description: Type deploy-agency to confirm
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agency-worker-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'push' && vars.AGENCY_DEPLOY == 'on'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Deploy changed sites to the business account
+        env:
+          CLOUDFLARE_AGENCY_TOKEN: ${{ secrets.CLOUDFLARE_AGENCY_TOKEN }}
+          CLOUDFLARE_AGENCY_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_AGENCY_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          changed=$(mktemp)
+          node tools/deploylib.mjs changed "${{ github.event.before }}" "${{ github.sha }}" > "$changed"
+          mapfile -t sites < "$changed"
+          if [ "${#sites[@]}" -eq 0 ]; then
+            echo "No changes under a production site directory. Nothing to deploy."
+            exit 0
+          fi
+          for site in "${sites[@]}"; do
+            # deploylib refuses a site that is not listed for this target, and refuses one whose
+            # bindings do not exist there, so the loop can stay simple.
+            echo "Deploying $site to the business account"
+            node tools/deploylib.mjs --target agency deploy "$site"
+          done
+
+  manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm the word
+        run: |
+          if [ "${{ github.event.inputs.confirm }}" != "deploy-agency" ]; then
+            echo "confirm must be deploy-agency" >&2
+            exit 2
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Deploy one site to the business account
+        env:
+          CLOUDFLARE_AGENCY_TOKEN: ${{ secrets.CLOUDFLARE_AGENCY_TOKEN }}
+          CLOUDFLARE_AGENCY_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_AGENCY_ACCOUNT_ID }}
+        run: node tools/deploylib.mjs --target agency deploy "${{ github.event.inputs.site }}"
