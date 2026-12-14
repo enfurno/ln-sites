@@ -62,6 +62,17 @@ A site whose first deploy has no live script yet is created from its config, not
 copy: `d1` bindings need `database_id`, `r2_bucket` needs `bucket_name`, `plain_text` needs `text`,
 and a `secret_text` binding is refused because secrets are set after the script exists.
 
+### Reading an agency run
+
+Two things about its colour, so nobody misreads it later:
+
+- A **skipped** `deploy-agency` run on a push to `main` is expected, not a fault. The job runs only
+  when the repository variable `AGENCY_DEPLOY` is `on`; grey is by design.
+- Its **green** means the upload was accepted, nothing more. The target sets `skip_live_checks`
+  because a new site's domain may not answer yet, so freshness and smoke cannot run. The proof for
+  the first agency site is a live read on the new domain with the version id and the rollback
+  recorded, exactly as sighaus.com needed one after its runs went green with nothing live.
+
 ### What the second target needs before a new site can go live there
 
 1. `CLOUDFLARE_AGENCY_TOKEN` and `CLOUDFLARE_AGENCY_ACCOUNT_ID` as repository secrets. The token is
