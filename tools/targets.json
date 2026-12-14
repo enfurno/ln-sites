@@ -24,6 +24,6 @@
       "service:PORTAL": "the ln-portal service does not exist in the business account, and a service binding cannot cross accounts",
       "r2_bucket:RESUMES": "no R2 bucket exists in the business account yet, and the agency token has no R2 Edit"
     },
-    "note": "New sites only, listed in sites[]. Empty today: the account holds one pending zone (sighaus.com) and one script (sighaus). A site whose config needs a blocked binding is refused until that binding exists there, because a deploy that silently drops DB or PORTAL would serve pages whose forms and hours calls fail."
+    "note": "New sites only, listed in sites[]. Empty today, and that empty list is the second lock: a changed site must be listed here AND the AGENCY_DEPLOY variable must be on, so the variable alone can never widen anything. The account holds sighaus.com (live, 3 proxied records, worker version 4028f736) and its script. A site whose config needs a blocked binding is refused until that binding exists there, because a deploy that silently drops DB or PORTAL would serve pages whose forms and hours calls fail."
   }
 }
