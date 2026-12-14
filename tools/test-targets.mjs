@@ -5,6 +5,7 @@
 import {
   TARGETS, TARGET_NAMES, PRODUCTION_SITES, target, useTarget, workerNameFor,
   targetSite, assertDeployable, createBindings, createScript, site, cloudflareEnv,
+  deployMode, targetSites,
 } from './deploylib.mjs';
 
 let fail = 0;
@@ -63,6 +64,21 @@ say(cloudflareEnv('agency').accountId === target('agency').account_id, 'agency a
 
 // 10. an unknown target is a clear error, not a silent fallback to production
 throws(() => target('prod'), /unknown deploy target prod/, 'unknown target throws');
+
+// 11. creating a script is opt-in: a missing worker on personal is a fault, never a blank page
+say(target('personal').create_on_missing === false, 'personal never creates a missing script');
+say(target('agency').create_on_missing === true, 'agency may create a missing script');
+throws(() => deployMode('rexters', 'personal', false), /does not create scripts/, 'personal refuses a missing script');
+say(deployMode('rexters', 'personal', true) === 'update', 'personal updates an existing script');
+TARGETS.agency.sites = ['rexters'];
+say(deployMode('rexters', 'agency', false) === 'create', 'agency creates a missing script');
+say(deployMode('rexters', 'agency', true) === 'update', 'agency updates an existing script');
+
+// 12. the changed list is target-aware, so an unrelated merge is not a false red
+say(targetSites('personal').join(',') === PRODUCTION_SITES.join(','), 'personal scope is every production site');
+say(targetSites('agency').join(',') === 'rexters', 'agency scope is its own sites list');
+TARGETS.agency.sites = saved;
+say(targetSites('agency').length === 0, 'agency scope is empty until a site is listed');
 
 console.log(fail ? '\ntest-targets: ' + fail + ' failure(s)' : '\ntest-targets: all checks pass');
 process.exit(fail ? 1 : 0);

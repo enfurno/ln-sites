@@ -209,6 +209,20 @@ export async function scriptExists(s) {
   }
 }
 
+// Create or update? Creating is opt-in per target: on the personal account a missing script is a
+// fault (wrong name, deleted worker, wrong account) and must stop the deploy, exactly as the old
+// 404 from the settings read did. Only a target that says create_on_missing may create, which is
+// the business account, where a new site legitimately has no live script yet.
+export function deployMode(key, targetName = CURRENT_TARGET, exists = true) {
+  const t = target(targetName);
+  assertDeployable(key, t.name);
+  if (exists) return 'update';
+  if (!t.create_on_missing) {
+    throw new Error('refusing to deploy ' + key + ' to target ' + t.name + ': no script named ' + workerNameFor(site(key), t.name) + ' exists there, and this target does not create scripts (create_on_missing is false). Check the worker name and the account.');
+  }
+  return 'create';
+}
+
 // Bindings for a script that does not exist yet. Values must come from the config, never from a
 // dashboard: d1 needs database_id, r2 needs bucket_name, plain_text needs text. A secret_text
 // binding is refused because secrets are uploaded separately and a missing one would look fine
@@ -265,6 +279,12 @@ export function sitesFromPaths(paths) {
     }
   }
   return PRODUCTION_SITES.filter(n => hit.has(n));
+}
+
+// Sites this target may deploy: production sites, narrowed by the target's own sites list.
+export function targetSites(targetName = CURRENT_TARGET) {
+  const t = target(targetName);
+  return Array.isArray(t.sites) ? PRODUCTION_SITES.filter(n => t.sites.includes(n)) : PRODUCTION_SITES.slice();
 }
 
 export function changedProductionSites(before, sha) {
@@ -341,7 +361,8 @@ async function deploy(key) {
   const s = targetSite(key, t.name);
   requireCloudflareEnv(t.name);
   const exists = await scriptExists(s);
-  console.log('pre-check ok for ' + key + ' (' + s.worker + ', target ' + t.name + '); ' + (exists ? 'deploying with existing bindings and run_worker_first' : 'creating the script for the first time'));
+  const mode = deployMode(key, t.name, exists);
+  console.log('pre-check ok for ' + key + ' (' + s.worker + ', target ' + t.name + '); ' + (mode === 'create' ? 'creating the script for the first time' : 'deploying with existing bindings and run_worker_first'));
   const session = await executeScript(built.s1);
   if (!session?.jwt) throw new Error('asset upload session did not return a jwt');
   const { uploadAssets } = await import('./up2.mjs');
@@ -350,9 +371,9 @@ async function deploy(key) {
   console.log('assets uploaded (' + nb + ' bucket' + (nb === 1 ? '' : 's') + ')' + (nb ? '' : ' - every hash was already present, so nothing needed sending; this is normal for a worker-only change'));
   let result;
   try {
-    result = exists
-      ? await executeScript(s2Script(s, built.cfg, { workerSrc, jwt }))
-      : await executeScript(createScript(s, built.cfg, { workerSrc, jwt }));
+    result = mode === 'create'
+      ? await executeScript(createScript(s, built.cfg, { workerSrc, jwt }))
+      : await executeScript(s2Script(s, built.cfg, { workerSrc, jwt }));
   } catch (err) {
     console.error('deploy request failed: ' + err.message);
     console.error('No automatic rollback: a failed PUT does not by itself mean a new version went live. Check deployments before rolling back.');
@@ -414,9 +435,14 @@ if (isDirectRun()) {
     else if (cmd === 'deploy') await deploy(arg);
     else if (cmd === 'rollback') await rollback(arg);
     else if (cmd === 'changed') {
-      for (const name of changedProductionSites(arg, argv[2])) console.log(name);
+      // Target-aware: a merge that touches only personal-account sites must print nothing here,
+      // so the agency workflow does not fail on a site it is not allowed to deploy.
+      const allowed = new Set(targetSites());
+      for (const name of changedProductionSites(arg, argv[2])) if (allowed.has(name)) console.log(name);
+    } else if (cmd === 'scope') {
+      for (const name of targetSites()) console.log(name);
     } else {
-      console.error('usage: node tools/deploylib.mjs [--target personal|agency] dry-run | deploy <site> | rollback <site> | changed <before> <sha>');
+      console.error('usage: node tools/deploylib.mjs [--target personal|agency] dry-run | deploy <site> | rollback <site> | changed <before> <sha> | scope');
       process.exit(2);
     }
   };

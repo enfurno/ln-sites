@@ -54,10 +54,10 @@ jobs:
         run: |
           set -euo pipefail
           changed=$(mktemp)
-          node tools/deploylib.mjs changed "${{ github.event.before }}" "${{ github.sha }}" > "$changed"
+          node tools/deploylib.mjs --target agency changed "${{ github.event.before }}" "${{ github.sha }}" > "$changed"
           mapfile -t sites < "$changed"
           if [ "${#sites[@]}" -eq 0 ]; then
-            echo "No changes under a production site directory. Nothing to deploy."
+            echo "No changed site is in the agency scope. Nothing to deploy to the business account."
             exit 0
           fi
           for site in "${sites[@]}"; do
