@@ -32,6 +32,9 @@ jobs:
           node sites/cove/test-hours.mjs
           node sites/meiji/test-hours.mjs
           node sites/canrocks/test-hours.mjs
+          node sites/cove/test-application-hook.mjs
+          node sites/meiji/test-application-hook.mjs
+          node sites/canrocks/test-application-hook.mjs
           node sites/loadednacho/test-contact.mjs
           node sites/loadednacho/test-work.mjs
           node tools/offers.mjs --check

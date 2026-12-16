@@ -304,7 +304,13 @@ function lnStrip(res, m) {
 // ---- new form APIs (no email sends anywhere) ----
 const __POS = ['Server', 'Cook', 'Host', 'Busser', 'Dishwasher', 'Manager', 'Other'], __DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], __SH = ['Lunch', 'Dinner', 'Weekends', 'Open (any)'];
 const __S = (v, n) => String(v ?? '').trim().slice(0, n);
-async function lnNewApi(req, env, k) {
+function lnAppSubmitted(env, ctx, id) {
+  if (!id || !env.PORTAL) return;
+  ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/application-submitted', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id }) })
+    .then(r => { if (!r.ok) console.log('application-submitted', r.status); })
+    .catch(e => console.log('application-submitted', String(e))));
+}
+async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
   let b; try { b = JSON.parse(t) } catch { return __LNJ({ ok: false, error: 'Bad request' }, 400) }
@@ -319,6 +325,7 @@ async function lnNewApi(req, env, k) {
     const __dup = await fgFindDup(env, { table: 'cove_applications', brand: LN_CFG.biz, spam: __spam, row: __row, cols: ['name', 'phone', 'email', 'position', 'availability', 'start_date', 'experience', 'notes', 'location'] }); if (__dup) return __LNJ({ ok: true, id: __dup });
     const r = await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,1,?,?,?,?) RETURNING id")
       .bind(LN_CFG.biz, name, phone, email, pos, __row.availability, __row.start_date, __row.experience, __row.notes, ip, ua, loc, __spam).first();
+    if (!__spam) lnAppSubmitted(env, ctx, r && r.id);
     return __LNJ({ ok: true, id: r && r.id });
   }
   if (k === 'reservations') {
@@ -368,7 +375,7 @@ const __lnSecInner = {
       const k = LN_CFG.api[p]; if (!k) return __lnInner.fetch(req, env, ctx);
       const m = await lnMods(env, ctx); if (lnOff(m, k)) return __LNJ({ ok: false, error: `This isn't available online right now. Please call ${LN_CFG.phone}.` }, 403);
       { const g = await __lnTsGate(req, env); if (g) return g } // Turnstile (t616u)
-      return LN_CFG.newApi.includes(p) ? lnNewApi(req, env, k) : __lnInner.fetch(req, env, ctx);
+      return LN_CFG.newApi.includes(p) ? lnNewApi(req, env, k, ctx) : __lnInner.fetch(req, env, ctx);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return __lnInner.fetch(req, env, ctx);
     const m = await lnMods(env, ctx);

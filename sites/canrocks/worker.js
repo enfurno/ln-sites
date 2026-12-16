@@ -222,7 +222,13 @@ function lnStrip(res, m) {
 // ---- new form APIs (no email sends anywhere) ----
 const __POS = ['Server', 'Cook', 'Host', 'Busser', 'Dishwasher', 'Manager', 'Other'], __DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], __SH = ['Lunch', 'Dinner', 'Weekends', 'Open (any)'];
 const __S = (v, n) => String(v ?? '').trim().slice(0, n);
-async function lnNewApi(req, env, k) {
+function lnAppSubmitted(env, ctx, id) {
+  if (!id || !env.PORTAL) return;
+  ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/application-submitted', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id }) })
+    .then(r => { if (!r.ok) console.log('application-submitted', r.status); })
+    .catch(e => console.log('application-submitted', String(e))));
+}
+async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
   let b; try { b = JSON.parse(t) } catch { return __LNJ({ ok: false, error: 'Bad request' }, 400) }
@@ -235,6 +241,7 @@ async function lnNewApi(req, env, k) {
     const days = (Array.isArray(b.days) ? b.days : []).filter(d => __DAYS.includes(d)), sh = (Array.isArray(b.shifts) ? b.shifts : []).filter(d => __SH.includes(d));
     const r = await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,location) VALUES (?,'new',?,?,?,?,?,?,?,?,1,?,?,?) RETURNING id")
       .bind(LN_CFG.biz, name, phone, email, pos, [days.join(', '), sh.join(', ')].filter(Boolean).join(' | '), __S(b.start, 10), __S(b.experience, 2000), __S(b.notes, 1000), ip, ua, loc).first();
+    lnAppSubmitted(env, ctx, r && r.id);
     return __LNJ({ ok: true, id: r && r.id });
   }
   if (k === 'reservations') {
@@ -278,7 +285,7 @@ const __lnSecInner = {
     if (p.startsWith('/api/')) {
       const k = LN_CFG.api[p]; if (!k) return __lnInner.fetch(req, env, ctx);
       const m = await lnMods(env, ctx); if (lnOff(m, k)) return __LNJ({ ok: false, error: `This isn't available online right now. Please call ${LN_CFG.phone}.` }, 403);
-      return LN_CFG.newApi.includes(p) ? lnNewApi(req, env, k) : __lnInner.fetch(req, env, ctx);
+      return LN_CFG.newApi.includes(p) ? lnNewApi(req, env, k, ctx) : __lnInner.fetch(req, env, ctx);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return __lnInner.fetch(req, env, ctx);
     const m = await lnMods(env, ctx);
