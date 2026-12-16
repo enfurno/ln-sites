@@ -1,0 +1,25 @@
+{
+  "logo": "https://example.com/brand/logo.svg",
+  "palette": { "ink": "#1f2933", "accent": "#c2410c", "paper": "#fbf7f0" },
+  "type_pairing": { "heading": "Fraunces", "body": "Inter" },
+  "hero_image": "https://example.com/brand/hero.jpg",
+  "section_images": {
+    "menu": "https://example.com/brand/menu.jpg",
+    "hours": "https://example.com/brand/hours.jpg",
+    "story": "https://example.com/brand/story.jpg",
+    "gallery": [
+      "https://example.com/brand/gallery-1.jpg",
+      "https://example.com/brand/gallery-2.jpg",
+      "https://example.com/brand/gallery-3.jpg"
+    ],
+    "reviews": "https://example.com/brand/reviews.jpg",
+    "loyalty": "https://example.com/brand/loyalty.jpg",
+    "order": "https://example.com/brand/order.jpg",
+    "careers": "https://example.com/brand/careers.jpg",
+    "blog": "https://example.com/brand/blog.jpg",
+    "contact": "https://example.com/brand/contact.jpg"
+  },
+  "tagline": "A short brand line",
+  "favicon": "https://example.com/brand/favicon.png",
+  "share_image": "https://example.com/brand/share.jpg"
+}
