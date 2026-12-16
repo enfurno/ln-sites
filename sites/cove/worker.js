@@ -375,7 +375,7 @@ const __lnInner ={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/
    let rk=null;if(res){rk='catfishcove/'+todayCT().slice(0,7)+'/'+crypto.randomUUID()+res.ext;
     await env.RESUMES.put(rk,res.buf,{httpMetadata:{contentType:res.type},customMetadata:{brand:'catfishcove'}})}
    const ins=await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,resume_key,resume_name,resume_type,resume_size,spam,job_id,job_title) VALUES ('catfishcove','new',?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)").bind(a.name,a.phone,a.email,a.position,a.availability,a.start,a.experience,a.notes,ip,ua,rk,res?res.name:null,res?res.type:null,res?res.size:null,__spam,a.job_id,a.job_title).run();
-   a.id=ins.meta&&ins.meta.last_row_id;if(!__spam)ctx.waitUntil(notifyCareers(env,a).then(x=>console.log('notifyCareers',x)).catch(e=>console.log('notifyCareers err',String(e))));
+   a.id=ins.meta&&ins.meta.last_row_id;if(!__spam){ctx.waitUntil(notifyCareers(env,a).then(x=>console.log('notifyCareers',x)).catch(e=>console.log('notifyCareers err',String(e))));lnAppSubmitted(env,ctx,a.id);}
    return J({ok:true});}
   // reservation
   const r={name:clean(d.name,120),phone:clean(d.phone,40),email:clean(d.email,200).toLowerCase(),date:clean(d.date,10),time:clean(d.time,5),party:clean(String(d.party??''),3),notes:clean(d.notes,1000)};
@@ -430,7 +430,13 @@ function lnStrip(res, m) {
 // ---- new form APIs (no email sends anywhere) ----
 const __POS = ['Server', 'Cook', 'Host', 'Busser', 'Dishwasher', 'Manager', 'Other'], __DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], __SH = ['Lunch', 'Dinner', 'Weekends', 'Open (any)'];
 const __S = (v, n) => String(v ?? '').trim().slice(0, n);
-async function lnNewApi(req, env, k) {
+function lnAppSubmitted(env, ctx, id) {
+  if (!id || !env.PORTAL) return;
+  ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/application-submitted', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id }) })
+    .then(r => { if (!r.ok) console.log('application-submitted', r.status); })
+    .catch(e => console.log('application-submitted', String(e))));
+}
+async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
   let b; try { b = JSON.parse(t) } catch { return __LNJ({ ok: false, error: 'Bad request' }, 400) }
@@ -445,6 +451,7 @@ async function lnNewApi(req, env, k) {
     const __dup = await fgFindDup(env, { table: 'cove_applications', brand: LN_CFG.biz, spam: __spam, row: __row, cols: ['name', 'phone', 'email', 'position', 'availability', 'start_date', 'experience', 'notes', 'location'] }); if (__dup) return __LNJ({ ok: true, id: __dup });
     const r = await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,1,?,?,?,?) RETURNING id")
       .bind(LN_CFG.biz, name, phone, email, pos, __row.availability, __row.start_date, __row.experience, __row.notes, ip, ua, loc, __spam).first();
+    if (!__spam) lnAppSubmitted(env, ctx, r && r.id);
     return __LNJ({ ok: true, id: r && r.id });
   }
   if (k === 'reservations') {
@@ -493,7 +500,7 @@ const __lnSecInner0 = {
       const k = LN_CFG.api[p]; if (!k) return __lnInner.fetch(req, env, ctx);
       const m = await lnMods(env, ctx); if (lnOff(m, k)) return __LNJ({ ok: false, error: `This isn't available online right now. Please call ${LN_CFG.phone}.` }, 403);
       { const g = await __lnTsGate(req, env); if (g) return g } // Turnstile (t616u)
-      return LN_CFG.newApi.includes(p) ? lnNewApi(req, env, k) : __lnInner.fetch(req, env, ctx);
+      return LN_CFG.newApi.includes(p) ? lnNewApi(req, env, k, ctx) : __lnInner.fetch(req, env, ctx);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return __lnInner.fetch(req, env, ctx);
     const m = await lnMods(env, ctx);
