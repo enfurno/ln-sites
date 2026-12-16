@@ -39,6 +39,8 @@ function sites() {
   }
   const tpl = path.join(ROOT, 'sites', '_template', 'worker.js');
   if (fs.existsSync(tpl)) out.push({ key: '_template', file: tpl });
+  const tierA = path.join(ROOT, 'tools', 'site-template', 'worker.js');
+  if (fs.existsSync(tierA)) out.push({ key: 'site-template', file: tierA });
   return out;
 }
 
