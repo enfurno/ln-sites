@@ -1,107 +1,68 @@
-// Proves the site worker calls the portal's application-submitted hook best-effort after a
-// non-spam application insert, and never fails the applicant response when the portal call fails.
+// Proves the CanRocks worker sends applications through the portal API client and never
+// writes personal D1.
 import assert from 'node:assert/strict';
 
 globalThis.caches ??= { default: { match: async () => null, put: async () => {} } };
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn) => realSetTimeout(fn, 0);
 
-function makeEnv({ hook, insertId = 4242 } = {}) {
+const OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const worker = (await import(new URL('./worker.js', import.meta.url).href + '?submit=' + Math.random())).default;
+
+function envFor() {
+  return { SITE_SUBMIT_SECRET: 'canrocks-secret', SITE_SUBMIT_URL: 'https://portal.example' };
+}
+function mock(handler) {
   const calls = [];
-  const env = {
-    DB: {
-      prepare(sql) {
-        const stmt = {
-          bind() { return stmt; },
-          async first() {
-            if (sql.includes('INSERT INTO cove_applications')) return { id: insertId };
-            throw new Error('unexpected first: ' + sql);
-          },
-        };
-        return stmt;
-      },
-    },
-    PORTAL: {
-      fetch: async (url, init) => {
-        const u = String(url);
-        if (u.includes('/internal/application-submitted')) {
-          calls.push({ url: u, init });
-          return hook();
-        }
-        if (u.includes('/api/modules/')) return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      },
-    },
+  globalThis.fetch = async (url, init) => {
+    const rec = { url: String(url), method: init && init.method, headers: new Headers((init && init.headers) || {}), body: init && init.body };
+    calls.push(rec);
+    return handler(rec, calls.length);
   };
-  return { env, calls };
+  return calls;
 }
-
-async function submit(payload, env) {
-  const moduleUrl = new URL('./worker.js', import.meta.url).href + '?hook=' + Math.random();
-  const worker = (await import(moduleUrl)).default;
-  const tasks = [];
-  const ctx = { waitUntil(p) { tasks.push(Promise.resolve(p)); } };
-  const req = new Request('https://canrocks.loadednacho.com/api/apply', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const res = await worker.fetch(req, env, ctx);
-  const body = await res.json();
-  await Promise.all(tasks);
-  return { status: res.status, body };
+async function submit(payload, env = envFor()) {
+  const req = new Request('https://canrocks.loadednacho.com/api/apply', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9' }, body: JSON.stringify(payload) });
+  const res = await worker.fetch(req, env, { waitUntil() {} });
+  return { status: res.status, body: await res.json() };
 }
+const base = { name: 'Jordan Lee', phone: '4055551234', email: 'jordan@example.com', position: 'Cook', days: ['Mon'], shifts: ['Lunch'], consent: true, elapsed: 5000 };
 
-const base = {
-  name: 'Jordan Lee', phone: '4055551234', email: 'jordan@example.com',
-  position: 'Cook', days: ['Mon'], shifts: ['Lunch'], consent: true, elapsed: 5000,
-};
-
-// Success: endpoint called once with client and id, submission ok.
 {
-  const { env, calls } = makeEnv({ hook: async () => new Response('{"ok":true}', { status: 200 }) });
-  const r = await submit(base, env);
+  const calls = mock(() => new Response('{"ok":true,"id":4242,"duplicate":false}', { status: 201 }));
+  const r = await submit(base);
   assert.equal(r.status, 200);
-  assert.equal(r.body.ok, true);
-  assert.equal(r.body.id, 4242);
+  assert.deepEqual(r.body, { ok: true, id: 4242 });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://ln-portal/internal/application-submitted');
-  assert.equal(calls[0].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { client: 'canrocks', id: 4242 });
+  assert.equal(calls[0].url, 'https://portal.example/api/site-submit/v1/application');
+  assert.equal(calls[0].headers.get('authorization'), 'Bearer canrocks-secret');
+  const body = JSON.parse(calls[0].body);
+  assert.equal(body.site, 'canrocks');
+  assert.equal(body.data.name, base.name);
+  assert.equal(body.data.ip, '203.0.113.9');
 }
 
-// Portal 404: submission still succeeds.
 {
-  const { env, calls } = makeEnv({ hook: async () => new Response('not found', { status: 404 }) });
-  const r = await submit(base, env);
-  assert.equal(r.status, 200);
+  const calls = mock((_, n) => n === 1 ? new Response('{"ok":false}', { status: 503 }) : new Response('{"ok":true,"id":9}', { status: 201 }));
+  const r = await submit(base);
   assert.equal(r.body.ok, true);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].headers.get('idempotency-key'), calls[1].headers.get('idempotency-key'));
 }
 
-// Portal fetch rejects: submission still ok.
 {
-  const { env, calls } = makeEnv({ hook: async () => { throw new Error('portal unreachable'); } });
-  const r = await submit(base, env);
-  assert.equal(r.status, 200);
-  assert.equal(r.body.ok, true);
-  assert.equal(calls.length, 1);
+  const calls = mock(() => new Response('{"ok":false,"error":"temporarily_unavailable"}', { status: 503 }));
+  const r = await submit(base);
+  assert.equal(r.status, 503);
+  assert.deepEqual(r.body, { ok: false, error: OUTAGE });
+  assert.equal(calls.length, 4);
 }
 
-// Honeypot filled: dropped before insert, hook not called.
 {
-  const { env, calls } = makeEnv({ hook: async () => new Response('{"ok":true}', { status: 200 }) });
-  const r = await submit({ ...base, website: 'http://spam.example' }, env);
-  assert.equal(r.status, 200);
+  const calls = mock(() => new Response('{"ok":true,"id":1}', { status: 201 }));
+  const r = await submit({ ...base, website: 'http://spam.example' });
   assert.equal(r.body.ok, true);
   assert.equal(calls.length, 0);
 }
 
-// No inserted id: hook not called.
-{
-  const { env, calls } = makeEnv({ hook: async () => new Response('{"ok":true}', { status: 200 }), insertId: null });
-  const r = await submit(base, env);
-  assert.equal(r.status, 200);
-  assert.equal(r.body.ok, true);
-  assert.equal(calls.length, 0);
-}
-
-console.log('canrocks application hook: all checks pass');
+console.log('canrocks submit client: all checks pass');

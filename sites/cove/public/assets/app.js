@@ -111,7 +111,7 @@ var rt=document.getElementById('rTime'),rp=document.getElementById('rParty'),big
   if(!o.days.length&&!o.shifts.length)fail('days','Please check at least one day or shift you can work.',f.querySelector('.avail'));
   if(!o.consent)fail('consent','Please check the box at the bottom to confirm.',f.querySelector('.consent'));
   var rf=f.resume&&f.resume.files&&f.resume.files[0];
-  if(rf){if(!/\.(pdf|docx?)$/i.test(rf.name))fail('resume','Resume must be a PDF, DOC or DOCX file.');else if(rf.size>5*1024*1024)fail('resume','That resume is too big. Please keep it under 5 MB.')}
+  if(rf){if(!/\.(pdf|docx?)$/i.test(rf.name))fail('resume','Resume must be a PDF, DOC or DOCX file.');else if(rf.size>10*1024*1024)fail('resume','That resume is too big. Please keep it under 10 MB.')}
   if(bad){m.className='msg full err';m.textContent=bad;return}
   var b=f.querySelector('button');b.disabled=true;m.className='msg full';m.textContent=rf?'Uploading your resume and sending your application…':'Sending your application…';
   var fd=new FormData();fd.append('data',JSON.stringify(o));if(rf)fd.append('resume',rf,rf.name);

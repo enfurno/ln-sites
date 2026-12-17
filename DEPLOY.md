@@ -25,6 +25,27 @@ The Cloudflare token stays in GitHub Actions. No token is needed on a working ma
 This workflow applies to `enfurno/ln-sites` only. Mother Sauce merges under the same rule — green and mergeable, squash, no approval — per its own `.clinerules`, and deploys by hand with `node deploy.mjs` on that merge commit.
 
 
+## Form submissions (portal API)
+
+Client-site form writes go to the business portal over HTTPS: `POST
+https://mothersauce.app/api/site-submit/v1/{kind}` with a per-site Bearer secret and a UUID
+`Idempotency-Key`. Visits and analytics beacons stay on their existing path. The shared client lives in
+`shared/ln-submit/client.js`; `node tools/submit-client.mjs --sync` copies it into the marked site
+workers and `--check` (run by precheck) fails if a copy drifts.
+
+Each worker that takes forms needs these bindings before a deploy can work:
+
+| binding | type | value |
+| --- | --- | --- |
+| `SITE_SUBMIT_SECRET` | Worker secret | that site's portal-issued secret |
+| `SITE_SUBMIT_URL` | plain text, optional | defaults to `https://mothersauce.app` |
+
+A merge deploys the workers, so merge only once the portal route is live and each site's secret is set.
+An unset secret or a missing route makes the form fail closed with the visitor copy "We couldn’t send your
+form right now. Your information has not been submitted. Please try again." and nothing is written to
+the personal D1. Old rows stay in the personal databases as the rollback copy; the 15-minute bridge
+(`2d64fa30`) stays until every live site has a proven submission read back in the business portal.
+
 ## Two deploy targets
 
 The same site code deploys to two Cloudflare accounts, because a Workers route binds only zones

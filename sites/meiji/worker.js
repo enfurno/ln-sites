@@ -38,6 +38,102 @@ async function fgFindDup(env, o) {
 }
 // ===== end LN form guard =====
 
+/* LN-SUBMIT:START — generated from shared/ln-submit/client.js, do not edit in place */
+// Shared client for client-site form submissions over the Mother Sauce HTTPS API.
+// Injected into each single-module site worker between the LN-SUBMIT markers by
+// tools/submit-client.mjs; do not copy or edit it in a worker by hand.
+//
+// Contract: POST /api/site-submit/v1/{kind} with Authorization: Bearer <site secret>,
+// Idempotency-Key: UUID and body { site, submitted_at, data }.
+// Retries only network, 429 and 503, at most three retries reusing the same key.
+// A 400, 401 or 409 is never retried. No personal D1 fallback.
+const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
+const LN_SUBMIT_CHECK = 'Please check the form and try again.';
+const LN_SUBMIT_RETRY_DELAYS = [250, 750, 1500];
+
+function lnSubmitKey() {
+  try {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch (e) {}
+  try {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
+}
+
+function lnSubmitSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function lnSubmitOutcome(status, j) {
+  if (status === 409) return { ok: false, status: 409, error: LN_SUBMIT_ALREADY, code: (j && j.error) || 'already_received' };
+  if (status === 400) return { ok: false, status: 400, error: LN_SUBMIT_CHECK, code: (j && j.error) || 'invalid_submission' };
+  if (status === 401) return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'unauthorized' };
+  if ((status === 201 || status === 200) && j && j.ok === true) {
+    return {
+      ok: true,
+      status,
+      id: j.id == null ? null : j.id,
+      duplicate: !!j.duplicate,
+      key: j.key || j.attachment_key || (j.attachment && j.attachment.key) || (j.attachment && j.attachment.id) || null,
+    };
+  }
+  return { ok: false, status: status || 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || 'temporarily_unavailable' };
+}
+
+async function lnSubmitRequest(env, path, init, opts) {
+  const base = String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '');
+  const url = base + path;
+  const key = (opts && opts.idempotencyKey) || lnSubmitKey();
+  const headers = Object.assign({}, init.headers || {}, {
+    authorization: 'Bearer ' + String((env && env.SITE_SUBMIT_SECRET) || ''),
+    'idempotency-key': key,
+  });
+  const attempts = LN_SUBMIT_RETRY_DELAYS.length + 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      const baseDelay = LN_SUBMIT_RETRY_DELAYS[attempt - 1] || LN_SUBMIT_RETRY_DELAYS[LN_SUBMIT_RETRY_DELAYS.length - 1];
+      await lnSubmitSleep(baseDelay + Math.floor(Math.random() * 100));
+    }
+    let res;
+    try {
+      const signal = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') ? AbortSignal.timeout(8000) : undefined;
+      res = await fetch(url, { method: 'POST', headers, body: init.body, signal });
+    } catch (e) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 0, error: LN_SUBMIT_OUTAGE, code: 'network' };
+    }
+    let j = null;
+    try { j = await res.json(); } catch (e) {}
+    if ((res.status === 429 || res.status === 503) && attempt + 1 < attempts) continue;
+    return lnSubmitOutcome(res.status, j);
+  }
+  return { ok: false, status: 0, error: LN_SUBMIT_OUTAGE, code: 'network' };
+}
+
+async function lnSubmit(env, site, kind, data, opts) {
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/' + encodeURIComponent(kind), {
+    headers: { 'content-type': 'application/json' },
+    body,
+  }, opts);
+}
+
+async function lnSubmitAttachment(env, file, opts) {
+  const fd = new FormData();
+  fd.append('file', file, (file && file.name) || 'resume');
+  return lnSubmitRequest(env, '/api/site-submit/v1/application-attachment', { body: fd }, opts);
+}
+/* LN-SUBMIT:END */
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
 const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;const LOCS=['okc-memorial','midwest-city'];
@@ -55,20 +151,15 @@ const __site={async scheduled(ev,env,ctx){ctx.waitUntil(retryPending(env,100))},
  if(u.pathname==='/api/club'){
   if(req.method!=='POST')return J({ok:false,error:'Method not allowed'},405);
   let d;try{d=await req.json()}catch{return J({ok:false,error:'Bad request'},400)}
-  const __tm=fgTiming(d,true);if(__tm==='honeypot')return J({ok:true});const __spam=__tm==='fast';// v35: fast = saved + flagged (no Brevo), not dropped
+  const __tm=fgTiming(d,true);if(__tm==='honeypot')return J({ok:true});
   const email=clean(d.email,200).toLowerCase(),name=clean(d.name,100),loc=clean(d.location,40);
   if(!name)return J({ok:false,error:'Please enter your name.'},400);
   if(!EM.test(email))return J({ok:false,error:'Please enter a valid email.'},400);
   if(!LOCS.includes(loc))return J({ok:false,error:'Please choose a location.'},400);
   if(d.consent!=='yes')return J({ok:false,error:'Please check the consent box.'},400);
   const bd=/^\d{4}-\d{2}-\d{2}$/.test(d.birthday||'')?d.birthday:'';
-  if(__spam){// flagged: never overwrites an existing member, never goes to Brevo until marked Not spam in Mother Sauce
-   await env.DB.prepare("INSERT OR IGNORE INTO loyalty_members (brand,location,name,email,phone,birthday,consent_at,source,ip,user_agent,spam) VALUES ('meiji',?,?,?,?,?,datetime('now'),'meiji-site-club',?,?,1)").bind(loc,name,email,clean(d.phone,40),bd,req.headers.get('cf-connecting-ip')||'',clean(req.headers.get('user-agent')||'',300)).run();
-   return J({ok:true});}
-  if(await fgFindDup(env,{table:'loyalty_members',brand:'meiji',updatedCol:'updated_at',row:{name,email,phone:clean(d.phone,40),location:loc,birthday:bd},cols:['name','email','phone','location','birthday']}))return J({ok:true});
-  await env.DB.prepare("INSERT INTO loyalty_members (brand,location,name,email,phone,birthday,consent_at,source,ip,user_agent) VALUES ('meiji',?,?,?,?,?,datetime('now'),'meiji-site-club',?,?) ON CONFLICT(brand,email) DO UPDATE SET location=excluded.location,name=excluded.name,phone=COALESCE(NULLIF(excluded.phone,''),phone),birthday=COALESCE(NULLIF(excluded.birthday,''),birthday),consent_at=excluded.consent_at,spam=0,updated_at=datetime('now')")
-   .bind(loc,name,email,clean(d.phone,40),bd,req.headers.get('cf-connecting-ip')||'',clean(req.headers.get('user-agent')||'',300)).run();
-  ctx.waitUntil(brevoUpsert(env,{name,email,phone:clean(d.phone,40),birthday:bd,location:loc}).then(()=>retryPending(env)));
+  const __sub=await lnSubmit(env,'meiji','loyalty-member',{name,email,phone:clean(d.phone,40),birthday:bd,location:loc,consent:'yes',source:'meiji-site-club',website:clean(d.website,200),elapsed:Number(d.elapsed)||0,ip:req.headers.get('cf-connecting-ip')||'',user_agent:clean(req.headers.get('user-agent')||'',300)});
+  if(!__sub.ok)return J({ok:false,error:__sub.error},__sub.status||503);
   return J({ok:true});}
  return env.ASSETS.fetch(req);}};
 
@@ -322,21 +413,17 @@ async function lnNewApi(req, env, k, ctx) {
     const pos = __POS.includes(b.position) ? b.position : null; if (!pos || !b.consent) return __LNJ({ ok: false, error: 'Pick a position and check the box.' }, 400);
     const days = (Array.isArray(b.days) ? b.days : []).filter(d => __DAYS.includes(d)), sh = (Array.isArray(b.shifts) ? b.shifts : []).filter(d => __SH.includes(d));
     const __row = { name, phone, email, position: pos, availability: [days.join(', '), sh.join(', ')].filter(Boolean).join(' | '), start_date: __S(b.start, 10), experience: __S(b.experience, 2000), notes: __S(b.notes, 1000), location: loc };
-    const __dup = await fgFindDup(env, { table: 'cove_applications', brand: LN_CFG.biz, spam: __spam, row: __row, cols: ['name', 'phone', 'email', 'position', 'availability', 'start_date', 'experience', 'notes', 'location'] }); if (__dup) return __LNJ({ ok: true, id: __dup });
-    const r = await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,1,?,?,?,?) RETURNING id")
-      .bind(LN_CFG.biz, name, phone, email, pos, __row.availability, __row.start_date, __row.experience, __row.notes, ip, ua, loc, __spam).first();
-    if (!__spam) lnAppSubmitted(env, ctx, r && r.id);
-    return __LNJ({ ok: true, id: r && r.id });
+    const __sub = await lnSubmit(env, LN_CFG.biz, 'application', { name, phone, email, position: pos, days, shifts: sh, start: __row.start_date, experience: __row.experience, notes: __row.notes, consent: true, location: loc, website: __S(b.website, 200), elapsed: Number(b.elapsed) || 0, ip, user_agent: ua });
+    if (!__sub.ok) return __LNJ({ ok: false, error: __sub.error }, __sub.status || 503);
+    return __LNJ({ ok: true, id: __sub.id });
   }
   if (k === 'reservations') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.time || '')) return __LNJ({ ok: false, error: 'Pick a date and time.' }, 400);
     let __gn = ''; { const __rr = await lnResvEnforce(env, b, loc); if (__rr.err) return __LNJ({ ok: false, error: __rr.err, code: __rr.code }, __rr.code === 'full' ? 409 : 400); if (__rr.note) __gn = __rr.note } // v61 booking rules
-    const __row = { name, phone, email, res_date: b.date, res_time: b.time, party_size: __S(b.party, 4), notes: __S([b.occasion, b.notes, __gn].filter(Boolean).join(' | '), 1000), location: loc };
-    const __dup = await fgFindDup(env, { table: 'cove_reservations', brand: LN_CFG.biz, spam: __spam, row: __row, cols: ['name', 'phone', 'email', 'res_date', 'res_time', 'party_size', 'notes', 'location'] }); if (__dup) return __LNJ({ ok: true, id: __dup });
-    const r = await env.DB.prepare("INSERT INTO cove_reservations (brand,status,name,phone,email,res_date,res_time,party_size,notes,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
-      .bind(LN_CFG.biz, name, phone, email, b.date, b.time, __row.party_size, __row.notes, ip, ua, loc, __spam).first();
-    if (r && r.id && email && !__spam) { try { await env.PORTAL.fetch('https://ln-portal/internal/reservation-booked', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id: r.id }) }) } catch (e) { console.log('reservation-booked', e && e.message) } }
-    return __LNJ({ ok: true, id: r && r.id });
+    const __notes = __S([b.occasion, b.notes, __gn].filter(Boolean).join(' | '), 1000);
+    const __sub = await lnSubmit(env, LN_CFG.biz, 'reservation', { name, phone, email, date: b.date, time: b.time, party: __S(b.party, 4), notes: __notes, location: loc, website: __S(b.website, 200), elapsed: Number(b.elapsed) || 0, ip, user_agent: ua });
+    if (!__sub.ok) return __LNJ({ ok: false, error: __sub.error }, __sub.status || 503);
+    return __LNJ({ ok: true, id: __sub.id });
   }
   // catering -> Mainframe (same path Meiji uses). CATERING_EMAIL_ENABLED stays false on ln-portal.
   const p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip, spam: !!__spam }) });

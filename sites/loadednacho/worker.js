@@ -114,6 +114,102 @@ async function fgFindDup(env, o) {
 }
 // ===== end LN form guard =====
 
+/* LN-SUBMIT:START — generated from shared/ln-submit/client.js, do not edit in place */
+// Shared client for client-site form submissions over the Mother Sauce HTTPS API.
+// Injected into each single-module site worker between the LN-SUBMIT markers by
+// tools/submit-client.mjs; do not copy or edit it in a worker by hand.
+//
+// Contract: POST /api/site-submit/v1/{kind} with Authorization: Bearer <site secret>,
+// Idempotency-Key: UUID and body { site, submitted_at, data }.
+// Retries only network, 429 and 503, at most three retries reusing the same key.
+// A 400, 401 or 409 is never retried. No personal D1 fallback.
+const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
+const LN_SUBMIT_CHECK = 'Please check the form and try again.';
+const LN_SUBMIT_RETRY_DELAYS = [250, 750, 1500];
+
+function lnSubmitKey() {
+  try {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch (e) {}
+  try {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
+}
+
+function lnSubmitSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function lnSubmitOutcome(status, j) {
+  if (status === 409) return { ok: false, status: 409, error: LN_SUBMIT_ALREADY, code: (j && j.error) || 'already_received' };
+  if (status === 400) return { ok: false, status: 400, error: LN_SUBMIT_CHECK, code: (j && j.error) || 'invalid_submission' };
+  if (status === 401) return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'unauthorized' };
+  if ((status === 201 || status === 200) && j && j.ok === true) {
+    return {
+      ok: true,
+      status,
+      id: j.id == null ? null : j.id,
+      duplicate: !!j.duplicate,
+      key: j.key || j.attachment_key || (j.attachment && j.attachment.key) || (j.attachment && j.attachment.id) || null,
+    };
+  }
+  return { ok: false, status: status || 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || 'temporarily_unavailable' };
+}
+
+async function lnSubmitRequest(env, path, init, opts) {
+  const base = String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '');
+  const url = base + path;
+  const key = (opts && opts.idempotencyKey) || lnSubmitKey();
+  const headers = Object.assign({}, init.headers || {}, {
+    authorization: 'Bearer ' + String((env && env.SITE_SUBMIT_SECRET) || ''),
+    'idempotency-key': key,
+  });
+  const attempts = LN_SUBMIT_RETRY_DELAYS.length + 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      const baseDelay = LN_SUBMIT_RETRY_DELAYS[attempt - 1] || LN_SUBMIT_RETRY_DELAYS[LN_SUBMIT_RETRY_DELAYS.length - 1];
+      await lnSubmitSleep(baseDelay + Math.floor(Math.random() * 100));
+    }
+    let res;
+    try {
+      const signal = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') ? AbortSignal.timeout(8000) : undefined;
+      res = await fetch(url, { method: 'POST', headers, body: init.body, signal });
+    } catch (e) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 0, error: LN_SUBMIT_OUTAGE, code: 'network' };
+    }
+    let j = null;
+    try { j = await res.json(); } catch (e) {}
+    if ((res.status === 429 || res.status === 503) && attempt + 1 < attempts) continue;
+    return lnSubmitOutcome(res.status, j);
+  }
+  return { ok: false, status: 0, error: LN_SUBMIT_OUTAGE, code: 'network' };
+}
+
+async function lnSubmit(env, site, kind, data, opts) {
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/' + encodeURIComponent(kind), {
+    headers: { 'content-type': 'application/json' },
+    body,
+  }, opts);
+}
+
+async function lnSubmitAttachment(env, file, opts) {
+  const fd = new FormData();
+  fd.append('file', file, (file && file.name) || 'resume');
+  return lnSubmitRequest(env, '/api/site-submit/v1/application-attachment', { body: fd }, opts);
+}
+/* LN-SUBMIT:END */
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
 const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
@@ -131,19 +227,16 @@ const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/
  if(u.pathname==='/api/contact'||u.pathname==='/api/subscribe'){
   if(req.method!=='POST')return J({ok:false,error:'Method not allowed'},405);
   let d;try{d=await req.json()}catch{return J({ok:false,error:'Bad request'},400)}
-  const __tm=fgTiming(d,false);if(__tm==='honeypot')return J({ok:true});const __spam=__tm==='fast'?1:0;// v35: honeypot dropped; too fast = saved + flagged (no ticket, email, list or Brevo)
-  const ip=req.headers.get('cf-connecting-ip')||'';const email=clean(d.email,200).toLowerCase();
+  const __tm=fgTiming(d,false);if(__tm==='honeypot')return J({ok:true});
+  const ip=req.headers.get('cf-connecting-ip')||'',ua=clean(req.headers.get('user-agent')||'',300),email=clean(d.email,200).toLowerCase();
   if(!EM.test(email))return J({ok:false,error:'Please enter a valid email.'},400);
+  const meta={website:clean(d.website,200),elapsed:Number(d.elapsed)||0,ip,user_agent:ua};
   if(u.pathname==='/api/contact'){const name=clean(d.name,120),message=clean(d.message,4000);
    if(!name||!message)return J({ok:false,error:'Name and message are required.'},400);
-   if(await fgFindDup(env,{table:'contacts',brand:null,spam:__spam,row:{name,email,phone:clean(d.phone,40),business:clean(d.business,160),service:clean(d.service,80),message},cols:['name','email','phone','business','service','message']}))return J({ok:true});
-   const __c=await env.DB.prepare('INSERT INTO contacts (name,email,phone,business,service,message,ip,user_agent,spam,spam_hold) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(name,email,clean(d.phone,40),clean(d.business,160),clean(d.service,80),message,ip,clean(req.headers.get('user-agent')||'',300),__spam,__spam?JSON.stringify({subscribe:!!d.subscribe}):null).first();
-   if(__spam)return J({ok:true});// held for Mother Sauce > Support > Possible spam
-   // v32 DRAFT: hand the saved row to Mother Sauce -> Web Inquiry ticket (+ transactional notice if CONTACT_EMAIL_ENABLED). activitySync is the fallback.
-   if(env.PORTAL&&__c)__x.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client:'loadednacho',id:__c.id})}).catch(e=>console.log('portal contact handoff',String(e))));
-   if(d.subscribe)await env.DB.prepare('INSERT OR IGNORE INTO subscribers (email,name,source,ip) VALUES (?,?,?,?)').bind(email,name,'contact-form',ip).run();
-   __x.waitUntil(brevoLead(env,{email,name,business:clean(d.business,160),source:'contact-form: '+(clean(d.service,80)||'n/a'),optin:!!d.subscribe}));
-  }else{await env.DB.prepare('INSERT OR IGNORE INTO subscribers (email,name,source,ip,spam) VALUES (?,?,?,?,?)').bind(email,clean(d.name,120),'join-list',ip,__spam).run();}
+   const r=await lnSubmit(env,'loadednacho','contact',{name,email,phone:clean(d.phone,40),business:clean(d.business,160),service:clean(d.service,80),message,subscribe:!!d.subscribe,...meta});
+   if(!r.ok)return J({ok:false,error:r.error},r.status||503);
+   if(d.subscribe){const s=await lnSubmit(env,'loadednacho','subscriber',{name,email,source:'contact-form',...meta});if(!s.ok)return J({ok:false,error:s.error},s.status||503);}
+  }else{const r=await lnSubmit(env,'loadednacho','subscriber',{name:clean(d.name,120),email,source:'join-list',...meta});if(!r.ok)return J({ok:false,error:r.error},r.status||503);}
   return J({ok:true});}
  const r=await env.ASSETS.fetch(req);if(!pv)return r;const h=new Response(r.body,r);h.headers.set('X-Robots-Tag','noindex');return h;}};
 
