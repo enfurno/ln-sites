@@ -54,7 +54,13 @@ assert.match(css, /#packages\{scroll-margin-top:80px\}/, '#packages clears the f
 const contact = (html.match(/<section id="contact"[\s\S]*?<\/section>/) || [''])[0];
 const contactDetails = (contact.match(/<div class="contact-in">\s*<div([^>]*)>/) || [])[1] || '';
 assert.ok(contact && !/\breveal\b/.test(contactDetails), 'contact details stay visible with JS off');
-assert.match(contact, /<form id="contact-form" class="form reveal" novalidate>/, 'contact form stays reveal-gated until app.js wires the submit handler');
+assert.match(contact, /<form id="contact-form" class="form reveal" novalidate hidden>/, 'contact form is hidden until app.js wires the submit handler');
+assert.match(css, /#contact-form\[hidden\]\{display:none\}/, '#contact-form[hidden] beats .form display:grid');
+assert.match(html, /\/assets\/app\.js\?v=14/, 'app.js cache version bumped');
+const app = fs.readFileSync(path.join(root, 'public/assets/app.js'), 'utf8');
+const submitAt = app.indexOf("addEventListener('submit'");
+const unhideAt = app.indexOf('f.hidden=false');
+assert.ok(submitAt > -1 && unhideAt > submitAt, 'app.js unhides the form only after registering the submit handler');
 assert.ok(/\n|^/.test(section), 'section is static markup');
 
 // Nav and existing section anchors survive.
