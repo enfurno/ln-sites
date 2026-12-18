@@ -41,7 +41,7 @@ async function send(form,url,okText){const m=form.parentElement.querySelector('.
  try{const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const j=await r.json();
   if(!r.ok||!j.ok)throw new Error(j.error||'Something went wrong');form.reset();m.className='msg ok';m.textContent=okText}
  catch(e){m.className='msg err';m.textContent=e.message}finally{btn.disabled=false}}
-document.getElementById('contact-form').addEventListener('submit',e=>{e.preventDefault();send(e.target,'/api/contact',"Thanks! We got your message and will be in touch.")});
+(()=>{const f=document.getElementById('contact-form');if(!f)return;f.addEventListener('submit',e=>{e.preventDefault();send(e.target,'/api/contact',"Thanks! We got your message and will be in touch.")});f.hidden=false})();
 
 (()=>{const c=document.querySelector('.scrollcue');if(!c)return;const rm=matchMedia('(prefers-reduced-motion: reduce)');
 c.addEventListener('click',()=>{const n=document.querySelector('.hero').nextElementSibling;n&&n.scrollIntoView({behavior:rm.matches?'auto':'smooth'})});
