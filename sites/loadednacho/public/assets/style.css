@@ -611,3 +611,14 @@ input,select,textarea{border-radius:12px}
 @media (max-width:900px){.pkgs-three{grid-template-columns:1fr}.pkgs-two{grid-template-columns:1fr}}
 @media (max-width:760px){.pkg{padding:1.6rem 1.4rem 1.4rem}.packages .head{margin-bottom:1.8rem}}
 @media (prefers-reduced-motion:reduce){.pkg{transition:none}.pkg:hover,.pkg:focus-within{transform:none}}
+
+/* v54: keep the stat rows and the by-the-numbers row inside the viewport on
+   narrow phones. The 4-up numbers and the quick-stat numbers scale from their
+   own card width, so a wider fallback font or a 320-360px screen cannot push
+   the page past the viewport; the stacked stat grid pins its tracks to the
+   available width. Nothing is clipped or hidden, and desktop/tablet layout
+   keeps its existing column counts and marquee behaviour. */
+@media(max-width:1000px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat{min-width:0}}
+@media(max-width:760px){.stats{grid-template-columns:minmax(0,1fr)}}
+.stats.quick .num{font-size:clamp(1rem,16.5cqi,3.4rem)}
+.nums-row b{font-size:clamp(1rem,min(6.2vw,17cqi),3.6rem)}
