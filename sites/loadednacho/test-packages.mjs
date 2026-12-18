@@ -1,0 +1,62 @@
+// Loaded Nacho packages section: approved price sheet numbers, one #contact CTA per card,
+// visible without JavaScript, existing anchors and nav kept intact.
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+
+const root = path.dirname(new URL(import.meta.url).pathname);
+const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'public/assets/style.css'), 'utf8');
+
+const section = (html.match(/<section id="packages"[\s\S]*?<\/section>/) || [''])[0];
+assert.ok(section, '#packages section exists');
+
+// Exact plan names and prices from Shared/specs/pricing-breakdown.md and site-build-tiers.md.
+const cards = [...section.matchAll(/<article class="pkg"[\s\S]*?<\/article>/g)].map(m => m[0]);
+assert.equal(cards.length, 5, 'five package cards');
+const byTitle = Object.fromEntries(cards.map(c => [c.match(/<h3>([^<]+)<\/h3>/)[1], c]));
+
+assert.match(byTitle.Presence, /<b>\$199<\/b><span>a month<\/span>/);
+for (const t of ['Planner', 'AI tools', 'Feedback and reviews', 'Heat map']) assert.ok(byTitle.Presence.includes(`<li>${t}</li>`), `Presence lists ${t}`);
+assert.match(byTitle.Presence, /Social-only Mother Sauce dashboard\./);
+
+assert.match(byTitle.Complete, /<b>\$399<\/b><span>a month<\/span>/);
+assert.match(byTitle.Complete, /Every Mother Sauce module\./);
+
+assert.match(byTitle.Custom, /<b>By contact<\/b>/);
+assert.match(byTitle.Custom, /Multi-location, multi-project or anything outside the two plans, quoted\./);
+
+assert.match(byTitle['Launch Website'], /<b>\$259<\/b><span>one-time<\/span>/);
+assert.match(byTitle['Launch Website'], /Available on any plan\./);
+for (const t of ['One template design', 'One revision round']) assert.ok(byTitle['Launch Website'].includes(`<li>${t}</li>`), `Launch Website lists ${t}`);
+
+assert.match(byTitle['Custom website'], /<b>from \$1,499<\/b><span>one-time<\/span>/);
+assert.match(byTitle['Custom website'], /Bespoke design language with the same modules\./);
+for (const t of ['Two revision rounds', '2-3 weeks', '50% deposit']) assert.ok(byTitle['Custom website'].includes(`<li>${t}</li>`), `Custom website lists ${t}`);
+
+// One clear path per card, and no mailto CTA inside the block.
+for (const c of cards) {
+  const cta = (c.match(/<a class="btn pkg-cta" href="([^"]+)"/) || [])[1];
+  assert.equal(cta, '#contact', 'card CTA targets #contact');
+}
+assert.ok(!/mailto:/i.test(section), 'packages block has no mailto CTA');
+assert.ok(!/\/start/.test(section), 'packages block does not link the not-yet-built /start');
+assert.match(section, /href="https:\/\/mothersauce\.app\/login"/, 'Mother Sauce client login link is present');
+
+// Usable with JavaScript off: no reveal-gated content in the section.
+assert.ok(!/class="[^"]*\breveal\b/.test(section), 'packages section has no .reveal elements');
+assert.ok(/\n|^/.test(section), 'section is static markup');
+
+// Nav and existing section anchors survive.
+assert.match(html, /<a href="#packages"><span class="nav-t" data-label="Packages"><span>Packages<\/span><\/span><\/a>/, 'nav entry for #packages');
+for (const id of ['services', 'work', 'process', 'about', 'contact']) {
+  assert.match(html, new RegExp(`<section id="${id}"`), `existing anchor #${id} kept`);
+}
+
+// Styles: version bumped, responsive stacks and light theme present.
+assert.match(html, /\/assets\/style\.css\?v=53/, 'style.css cache version bumped');
+assert.match(css, /\.pkgs-three\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
+assert.match(css, /@media \(max-width:900px\)\{\.pkgs-three\{grid-template-columns:1fr\}\.pkgs-two\{grid-template-columns:1fr\}\}/);
+assert.match(css, /\[data-theme=light\] \.pkg\{/);
+
+console.log('loadednacho packages: ' + cards.length + ' cards, exact prices, CTAs and responsive rules pass');

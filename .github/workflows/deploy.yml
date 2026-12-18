@@ -37,6 +37,7 @@ jobs:
           node sites/canrocks/test-application-hook.mjs
           node sites/loadednacho/test-contact.mjs
           node sites/loadednacho/test-work.mjs
+          node sites/loadednacho/test-packages.mjs
           node tools/offers.mjs --check
           node tools/test-offers.mjs
           node tools/test-etag.mjs
