@@ -56,7 +56,7 @@ const contactDetails = (contact.match(/<div class="contact-in">\s*<div([^>]*)>/)
 assert.ok(contact && !/\breveal\b/.test(contactDetails), 'contact details stay visible with JS off');
 assert.match(contact, /<form id="contact-form" class="form reveal" novalidate hidden>/, 'contact form is hidden until app.js wires the submit handler');
 assert.match(css, /#contact-form\[hidden\]\{display:none\}/, '#contact-form[hidden] beats .form display:grid');
-assert.match(html, /\/assets\/app\.js\?v=14/, 'app.js cache version bumped');
+assert.match(html, /\/assets\/app\.js\?v=15/, 'app.js cache version bumped');
 const app = fs.readFileSync(path.join(root, 'public/assets/app.js'), 'utf8');
 const submitAt = app.indexOf("addEventListener('submit'");
 const unhideAt = app.indexOf('f.hidden=false');
@@ -70,7 +70,7 @@ for (const id of ['services', 'work', 'process', 'about', 'contact']) {
 }
 
 // Styles: version bumped, responsive stacks and light theme present.
-assert.match(html, /\/assets\/style\.css\?v=53/, 'style.css cache version bumped');
+assert.match(html, /\/assets\/style\.css\?v=54/, 'style.css cache version bumped');
 assert.match(css, /\.pkgs-three\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
 assert.match(css, /@media \(max-width:900px\)\{\.pkgs-three\{grid-template-columns:1fr\}\.pkgs-two\{grid-template-columns:1fr\}\}/);
 assert.match(css, /\[data-theme=light\] \.pkg\{/);
