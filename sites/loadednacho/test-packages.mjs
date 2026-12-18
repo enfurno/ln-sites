@@ -24,7 +24,7 @@ assert.match(byTitle.Complete, /<b>\$399<\/b><span>a month<\/span>/);
 assert.match(byTitle.Complete, /Every Mother Sauce module\./);
 
 assert.match(byTitle.Custom, /<b>By contact<\/b>/);
-assert.match(byTitle.Custom, /Multi-location, multi-project or anything outside the two plans, quoted\./);
+assert.match(byTitle.Custom, /More than five locations or needs outside the standard plans, quoted\./);
 
 assert.match(byTitle['Launch Website'], /<b>\$259<\/b><span>one-time<\/span>/);
 assert.match(byTitle['Launch Website'], /Available on any plan\./);
@@ -36,8 +36,12 @@ for (const t of ['Two revision rounds', '2-3 weeks', '50% deposit']) assert.ok(b
 
 // One clear path per card, and no mailto CTA inside the block.
 for (const c of cards) {
-  const cta = (c.match(/<a class="btn pkg-cta" href="([^"]+)"/) || [])[1];
-  assert.equal(cta, '#contact', 'card CTA targets #contact');
+  const ctas = [...c.matchAll(/<a\b[^>]*class="[^"]*\bpkg-cta\b[^"]*"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.equal(ctas.length, 1, 'each card has exactly one pkg-cta button');
+  const href = (ctas[0][0].match(/href="([^"]+)"/) || [])[1];
+  assert.equal(href, '#contact', 'card CTA targets #contact');
+  const label = ctas[0][1].replace(/<[^>]+>/g, '').trim();
+  assert.equal(label, 'Start a project', 'card CTA label is Start a project');
 }
 assert.ok(!/mailto:/i.test(section), 'packages block has no mailto CTA');
 assert.ok(!/\/start/.test(section), 'packages block does not link the not-yet-built /start');
@@ -45,6 +49,10 @@ assert.match(section, /href="https:\/\/mothersauce\.app\/login"/, 'Mother Sauce 
 
 // Usable with JavaScript off: no reveal-gated content in the section.
 assert.ok(!/class="[^"]*\breveal\b/.test(section), 'packages section has no .reveal elements');
+assert.match(section, /id="packages"/, '#packages anchor scrolls into view with scroll-margin');
+assert.match(css, /#packages\{scroll-margin-top:80px\}/, '#packages clears the fixed header');
+const contact = (html.match(/<section id="contact"[\s\S]*?<\/section>/) || [''])[0];
+assert.ok(contact && !/class="[^"]*\breveal\b/.test(contact), 'contact target has no .reveal so #contact works with JS off');
 assert.ok(/\n|^/.test(section), 'section is static markup');
 
 // Nav and existing section anchors survive.

@@ -584,6 +584,7 @@ input,select,textarea{border-radius:12px}
 /* v53 packages: approved price sheet (Presence $199/mo, Complete $399/mo, Custom by
    contact, Launch Website $259 one-time, Custom website from $1,499 one-time).
    Content has no .reveal class, so it stays visible with JavaScript off. */
+#packages{scroll-margin-top:80px}
 .packages .head{margin-bottom:2.4rem}
 .pkg-row+.pkg-row{margin-top:2.8rem}
 .pkg-row-l{font-size:.72rem;text-transform:uppercase;letter-spacing:.16em;color:var(--orange);font-weight:800;margin:0 0 1rem}
