@@ -52,7 +52,9 @@ assert.ok(!/class="[^"]*\breveal\b/.test(section), 'packages section has no .rev
 assert.match(section, /id="packages"/, '#packages anchor scrolls into view with scroll-margin');
 assert.match(css, /#packages\{scroll-margin-top:80px\}/, '#packages clears the fixed header');
 const contact = (html.match(/<section id="contact"[\s\S]*?<\/section>/) || [''])[0];
-assert.ok(contact && !/class="[^"]*\breveal\b/.test(contact), 'contact target has no .reveal so #contact works with JS off');
+const contactDetails = (contact.match(/<div class="contact-in">\s*<div([^>]*)>/) || [])[1] || '';
+assert.ok(contact && !/\breveal\b/.test(contactDetails), 'contact details stay visible with JS off');
+assert.match(contact, /<form id="contact-form" class="form reveal" novalidate>/, 'contact form stays reveal-gated until app.js wires the submit handler');
 assert.ok(/\n|^/.test(section), 'section is static markup');
 
 // Nav and existing section anchors survive.
