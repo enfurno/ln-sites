@@ -69,7 +69,7 @@ function mock(handler) {
       return new Response(JSON.stringify(hoursPayload()), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (rec.url === EVENTS_JOBCALL) {
-      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body }, headers: rec.headers });
+      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body }, headers: rec.headers, signal: rec.signal });
       return new Response('{"ok":true,"job_id":"12","title":"Line Cook"}', { status: 200, headers: { 'content-type': 'application/json' } });
     }
     calls.push(rec);
@@ -270,6 +270,7 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
   const jc = portalCalls.find(c => c.url === EVENTS_JOBCALL);
   assert.ok(jc, 'jobcheck called on the site-events API');
   assert.equal(jc.headers.get('authorization'), 'Bearer cove-secret');
+  assert.ok(jc.signal, 'jobcheck keeps a bounded timeout');
   assert.deepEqual(JSON.parse(jc.init.body), { client: 'catfishcove', job_id: 12, location: null });
   assertPortalClean(portalCalls);
 }
@@ -509,9 +510,14 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
   assert.equal(calls.length, 1);
 }
 {
+  // Mock follows the portal rule: a brand with locations only accepts an exact open slug.
   const { env } = envFor();
   const calls = mock((rec) => {
-    if (rec.url === 'https://portal.example/api/site-events/v1/catering') return new Response('{"ok":true,"id":7,"notice":"sent"}', { status: 200, headers: { 'content-type': 'application/json' } });
+    if (rec.url === 'https://portal.example/api/site-events/v1/catering') {
+      const body = JSON.parse(rec.body);
+      if (body.location !== 'yukon') return new Response('{"ok":false,"error":"Pick an open location."}', { status: 400, headers: { 'content-type': 'application/json' } });
+      return new Response('{"ok":true,"id":7,"notice":"sent"}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
   });
   const w = await freshWorker();
@@ -520,30 +526,44 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.5' },
     body: JSON.stringify({ name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2027-02-10', event_time: '12:00', guests: '20', service: 'pickup', location: '*', notes: 'hi', elapsed: 5000 }),
   }), env, { waitUntil() {} });
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 200, 'wildcard location from the form is mapped to the open Yukon slug');
   assert.deepEqual(await res.json(), { ok: true, id: 7 });
-  const cat = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/catering');
-  assert.ok(cat, 'catering posts to the site-events API');
-  assert.equal(cat.headers.get('authorization'), 'Bearer cove-secret');
-  assert.equal(cat.signal, undefined, 'catering has no short client deadline that could report failure after the portal saved it');
-  assert.equal(JSON.parse(cat.body).ip, '203.0.113.5');
+  const cats = calls.filter(c => c.url === 'https://portal.example/api/site-events/v1/catering');
+  const first = cats[0];
+  assert.ok(first, 'catering posts to the site-events API');
+  assert.equal(first.headers.get('authorization'), 'Bearer cove-secret');
+  assert.equal(first.signal, undefined, 'catering has no short client deadline that could report failure after the portal saved it');
+  assert.equal(JSON.parse(first.body).ip, '203.0.113.5');
+  assert.equal(JSON.parse(first.body).location, 'yukon');
+  const res2 = await w.fetch(new Request('https://catfishcove.co/api/catering', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.6' },
+    body: JSON.stringify({ name: 'Sam', phone: '4055550102', email: 'sam@example.com', event_date: '2027-02-11', event_time: '12:00', guests: '20', service: 'pickup', location: 'yukon', notes: '', elapsed: 5000 }),
+  }), env, { waitUntil() {} });
+  assert.equal(res2.status, 200, 'explicit Yukon location succeeds');
+  assert.equal(JSON.parse(calls.filter(c => c.url.endsWith('/catering'))[1].body).location, 'yukon');
 }
 {
   const { env } = envFor();
   const calls = mock((rec) => {
     if (rec.url.startsWith('https://portal.example/api/forms/catfishcove?module=reservations')) return new Response(JSON.stringify({ module: 'reservations', config: { rules: { pacing: { on: true, mode: 'guests', max: 20, slot: 60 } } } }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (rec.url === 'https://portal.example/api/site-events/v1/resv-slots?date=2027-03-02') return new Response(JSON.stringify({ used: { '18:00': { n: 1, g: 4 } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (rec.url.includes('/resv-slots')) return new Response('{}', { status: 400, headers: { 'content-type': 'application/json' } });
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
   });
   const w = await freshWorker();
-  const res = await w.fetch(new Request('https://catfishcove.co/api/resv-slots?date=2027-03-02'), env, { waitUntil() {} });
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { used: { '18:00': { n: 1, g: 4 } } });
-  const slots = calls.find(c => c.url.startsWith('https://portal.example/api/site-events/v1/resv-slots'));
-  assert.ok(slots, 'capacity read goes to the site-events API');
-  assert.equal(slots.headers.get('authorization'), 'Bearer cove-secret');
+  const plain = await w.fetch(new Request('https://catfishcove.co/api/resv-slots?date=2027-03-02'), env, { waitUntil() {} });
+  assert.equal(plain.status, 200);
+  const plainBody = await plain.json();
+  assert.deepEqual(plainBody, { used: { '18:00': { n: 1, g: 4 } } });
+  const wild = await w.fetch(new Request('https://catfishcove.co/api/resv-slots?date=2027-03-02&loc=*'), env, { waitUntil() {} });
+  assert.equal(wild.status, 200);
+  assert.deepEqual(await wild.json(), plainBody, 'wildcard location returns the same counts as no location');
+  const slots = calls.filter(c => c.url.startsWith('https://portal.example/api/site-events/v1/resv-slots'));
+  assert.equal(slots.length, 2, 'both reads reached the site-events API');
+  assert.ok(slots.every(c => c.url === 'https://portal.example/api/site-events/v1/resv-slots?date=2027-03-02'), 'wildcard is omitted from the capacity request: ' + slots.map(c => c.url).join(', '));
+  assert.equal(slots[0].headers.get('authorization'), 'Bearer cove-secret');
 }
-
 // Non-object JSON bodies: hit still answers 204, catering is rejected with 400 and no portal write.
 {
   const { env } = envFor();

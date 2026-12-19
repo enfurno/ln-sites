@@ -507,7 +507,7 @@ const __lnInner ={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/
    if(a.email&&!EM.test(a.email))return J({ok:false,error:"That email doesn't look right (or leave it blank)."},400);
    const jid=String(d.job_id==null?'':d.job_id).trim();
    if(jid){if(!/^\d{1,10}$/.test(jid))return J({ok:false,error:'Please choose a position.'},400);
-    let jc;try{jc=await lnEventsPost(env,'jobcheck',{client:'catfishcove',job_id:+jid,location:d.location||null})}catch(e){return J({ok:false,error:'Please try again in a minute.'},502)}
+    let jc;try{jc=await lnEventsPost(env,'jobcheck',{client:'catfishcove',job_id:+jid,location:d.location||null},8000)}catch(e){return J({ok:false,error:'Please try again in a minute.'},502)}
     const jj=await jc.json().catch(()=>({ok:false,error:'Please try again in a minute.'}));if(!jj.ok)return J({ok:false,error:jj.error||'Please try again.'},jc.status===200?400:jc.status);
     a.position=clean(jj.title,80);a.job_id=jj.job_id;a.job_title=a.position;
    } else if(a.position==='Other'){const t=clean(d.position_other,60).replace(/[<>"`\\{}\[\]]/g,'').replace(/\s+/g,' ').trim();
@@ -590,8 +590,9 @@ async function lnNewApi(req, env, k, ctx) {
   const name = __S(b.name, 120), phone = __S(b.phone, 40), email = __S(b.email, 200), loc = LN_CFG.locs.includes(b.location) ? b.location : LN_CFG.locs[0];
   if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
   const ip = req.headers.get('cf-connecting-ip') || '', ua = __S(req.headers.get('user-agent'), 300);
-  // catering -> Mother Sauce site-events API (site bound from the credential).
-  let p; try { p = await lnEventsPost(env, 'catering', { client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip, spam: !!__spam }); } catch (e) { return __LNJ({ error: 'Please try again, or call us.' }, 502); }
+  // catering -> Mother Sauce site-events API (site bound from the credential). The portal needs an exact
+  // open location slug whenever the brand has locations, so the wildcard placeholder must never be sent.
+  let p; try { p = await lnEventsPost(env, 'catering', { client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc && loc !== '*' ? loc : 'yukon', ip, spam: !!__spam }); } catch (e) { return __LNJ({ error: 'Please try again, or call us.' }, 502); }
   const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice; return __LNJ(j, p.status);
 }
 // ---- blog + sitemap ----
@@ -698,7 +699,7 @@ async function lnResvUsed(env, date, loc) {
 }
 // GET /api/resv-slots?date=YYYY-MM-DD[&loc=] -> {used:{"HH:MM":{n,g}}} (counts only, no guest data). Used by the form to hide full slots.
 async function lnResvSlotsApi(req, env, ctx) {
-  const u = new URL(req.url), date = u.searchParams.get('date') || '', loc = LN_CFG.locs.includes(u.searchParams.get('loc')) ? u.searchParams.get('loc') : '';
+  const u = new URL(req.url), date = u.searchParams.get('date') || '', rawLoc = u.searchParams.get('loc') || '', loc = rawLoc && rawLoc !== '*' && LN_CFG.locs.includes(rawLoc) ? rawLoc : '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return __LNJ({ error: 'bad date' }, 400);
   const m = await lnMods(env, ctx); if (lnOff(m, 'reservations')) return __LNJ({ error: 'off' }, 403);
   const r = await lnResvRules(env, loc); if (!r || !r.pacing || !r.pacing.on) return __LNJ({ used: {} });
