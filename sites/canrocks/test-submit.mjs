@@ -57,6 +57,7 @@ function mock(handler) {
     if (rec.url === EVENTS_CATERING) {
       const body = JSON.parse(rec.body);
       if (body.location !== 'norman') return new Response('{"ok":false,"error":"Pick an open location."}', { status: 400, headers: { 'content-type': 'application/json' } });
+      if (body.service !== 'pickup') return new Response('{"ok":false,"error":"Pick pickup or delivery."}', { status: 400, headers: { 'content-type': 'application/json' } });
       portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body }, headers: rec.headers, signal: rec.signal });
       return new Response('{"ok":true,"id":5}', { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -424,7 +425,7 @@ const reserve = {
 {
   const { env, portalCalls } = envFor({ catering: true });
   const calls = mock(() => new Response('{"ok":true}', { status: 201 }));
-  const r = await submit('/api/catering', { name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', event_time: '12:00', guests: '30', service: 'Buffet', notes: '', location: 'norman', elapsed: 900 }, env);
+  const r = await submit('/api/catering', { name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', event_time: '12:00', guests: '30', service: 'pickup', notes: '', location: 'norman', elapsed: 900 }, env);
   assert.equal(r.status, 200);
   assert.equal(calls.length, 0, 'catering does not call /api/site-submit/v1');
   const cat = portalCalls.find(c => c.url === EVENTS_CATERING);
@@ -435,8 +436,9 @@ const reserve = {
   assert.equal(body.client, 'canrocks');
   assert.equal(body.name, 'Pat');
   assert.equal(body.location, 'norman');
+  assert.equal(body.service, 'pickup', 'service reaches the portal unchanged');
   // A missing location defaults to the open Norman slug.
-  const r2 = await submit('/api/catering', { name: 'Sam', phone: '4055550102', email: 'sam@example.com', event_date: '2030-03-03', event_time: '12:00', guests: '30', service: 'Buffet', notes: '', elapsed: 900 }, env);
+  const r2 = await submit('/api/catering', { name: 'Sam', phone: '4055550102', email: 'sam@example.com', event_date: '2030-03-03', event_time: '12:00', guests: '30', service: 'pickup', notes: '', elapsed: 900 }, env);
   assert.equal(r2.status, 200);
   assert.equal(JSON.parse(portalCalls.filter(c => c.url === EVENTS_CATERING)[1].init.body).location, 'norman');
 }
