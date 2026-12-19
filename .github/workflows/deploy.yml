@@ -35,7 +35,7 @@ jobs:
           node sites/canrocks/test-hours.mjs
           node sites/cove/test-submit.mjs
           node sites/meiji/test-submit.mjs
-          node sites/canrocks/test-application-hook.mjs
+          node sites/canrocks/test-submit.mjs
           node sites/loadednacho/test-contact.mjs
           node sites/loadednacho/test-work.mjs
           node sites/loadednacho/test-packages.mjs

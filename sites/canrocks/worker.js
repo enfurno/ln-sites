@@ -222,37 +222,202 @@ function lnStrip(res, m) {
 // ---- new form APIs (no email sends anywhere) ----
 const __POS = ['Server', 'Cook', 'Host', 'Busser', 'Dishwasher', 'Manager', 'Other'], __DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], __SH = ['Lunch', 'Dinner', 'Weekends', 'Open (any)'];
 const __S = (v, n) => String(v ?? '').trim().slice(0, n);
-function lnAppSubmitted(env, ctx, id) {
-  if (!id || !env.PORTAL) return;
-  ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/application-submitted', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id }) })
-    .then(r => { if (!r.ok) console.log('application-submitted', r.status); })
-    .catch(e => console.log('application-submitted', String(e))));
+const __EM = /^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
+const __PHONE_RE = /^[0-9+()\-.\s]{7,40}$/;
+const __lnPhoneOk = v => { const s = String(v ?? '').trim(); if (!s) return false; const d = s.replace(/\D/g, ''); return __PHONE_RE.test(s) && d.length >= 7 && d.length <= 15 };
+const __lnRealDate = s => { const v = String(s ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false; const t = Date.parse(v + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v };
+const __lnElapsed = d => { const n = Number(d && d.elapsed); return Number.isFinite(n) && n > 0 ? Math.min(n, 3600000) : 0 };
+const __lnConsent = v => v === true || v === 1 || ['1', 'true', 'yes'].includes(String(v).toLowerCase());
+/* LN-SUBMIT:START — generated from shared/ln-submit/client.js, do not edit in place */
+// Shared client for client-site form submissions over the Mother Sauce HTTPS API.
+// Injected into each single-module site worker between the LN-SUBMIT markers by
+// tools/submit-client.mjs; do not copy or edit it in a worker by hand.
+//
+// Contract: POST /api/site-submit/v1/{kind} with Authorization: Bearer <current secret>,
+// Idempotency-Key: UUID and body { site, submitted_at, data }.
+// SITE_SUBMIT_SECRET is JSON text {"current":"<token>","previous":"<token or empty>"};
+// only the current token is sent as Bearer, never the raw JSON text.
+// Retries only network, 429, 503 and broken 200/201 response streams, at most three retries
+// reusing the same key. Malformed JSON and 400, 401, 403 or 409 are never retried.
+// No personal D1 fallback.
+const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
+const LN_SUBMIT_CHECK = 'Please check the form and try again.';
+const LN_SUBMIT_RETRY_DELAYS = [250, 750, 1500];
+
+function lnSubmitKey() {
+  try {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch (e) {}
+  try {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
 }
+
+// Read only the current token out of the JSON Worker secret. Never log or return it.
+function lnSubmitToken(env) {
+  const raw = env && env.SITE_SUBMIT_SECRET;
+  let cfg = raw;
+  if (typeof raw === 'string') {
+    try { cfg = JSON.parse(raw); } catch (e) { return ''; }
+  }
+  if (!cfg || typeof cfg !== 'object') return '';
+  return typeof cfg.current === 'string' ? cfg.current.trim() : '';
+}
+
+function lnSubmitSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function lnSubmitOutcome(status, j) {
+  if (status === 409) return { ok: false, status: 409, error: LN_SUBMIT_ALREADY, code: (j && j.error) || 'already_received' };
+  if (status === 400) return { ok: false, status: 400, error: LN_SUBMIT_CHECK, code: (j && j.error) || 'invalid_submission' };
+  if (status === 401 || status === 403) return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 401 ? 'unauthorized' : 'forbidden' };
+  if ((status === 201 || status === 200) && j && j.ok === true) {
+    return {
+      ok: true,
+      status,
+      id: j.id == null ? null : j.id,
+      duplicate: !!j.duplicate,
+      key: j.key || j.attachment_key || (j.attachment && j.attachment.key) || (j.attachment && j.attachment.id) || null,
+    };
+  }
+  return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || 'temporarily_unavailable' };
+}
+
+async function lnSubmitRequest(env, path, init, opts) {
+  const base = String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '');
+  const url = base + path;
+  const key = (opts && opts.idempotencyKey) || lnSubmitKey();
+  const headers = Object.assign({}, init.headers || {}, {
+    authorization: 'Bearer ' + lnSubmitToken(env),
+    'idempotency-key': key,
+  });
+  const attempts = LN_SUBMIT_RETRY_DELAYS.length + 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      const baseDelay = LN_SUBMIT_RETRY_DELAYS[attempt - 1] || LN_SUBMIT_RETRY_DELAYS[LN_SUBMIT_RETRY_DELAYS.length - 1];
+      await lnSubmitSleep(baseDelay + Math.floor(Math.random() * 100));
+    }
+    let res;
+    try {
+      const signal = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') ? AbortSignal.timeout(8000) : undefined;
+      res = await fetch(url, { method: 'POST', headers, body: init.body, signal });
+    } catch (e) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+    }
+    const status = res.status;
+    if (status === 429 || status === 503) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 429 ? 'rate_limited' : 'temporarily_unavailable' };
+    }
+    let text;
+    try {
+      text = await res.text();
+    } catch (e) {
+      // A committed write can lose its response stream after headers; replay safely with the same key.
+      if (status === 200 || status === 201) {
+        if (attempt + 1 < attempts) continue;
+        return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+      }
+      return lnSubmitOutcome(status, null);
+    }
+    let j = null;
+    if (text) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    return lnSubmitOutcome(status, j);
+  }
+  return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+}
+
+async function lnSubmit(env, site, kind, data, opts) {
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/' + encodeURIComponent(kind), {
+    headers: { 'content-type': 'application/json' },
+    body,
+  }, opts);
+}
+
+// Raw file bytes, exact MIME type and the encoded filename; never multipart form data.
+async function lnSubmitAttachment(env, file, opts) {
+  let bytes;
+  if (file && typeof file.arrayBuffer === 'function') bytes = await file.arrayBuffer();
+  else if (file instanceof ArrayBuffer || ArrayBuffer.isView(file)) bytes = file;
+  else bytes = new Uint8Array(0);
+  const filename = (opts && opts.filename) || (file && file.name) || 'file';
+  const mime = (opts && opts.contentType) || (file && file.type) || 'application/octet-stream';
+  return lnSubmitRequest(env, '/api/site-submit/v1/application-attachment', {
+    headers: {
+      'content-type': mime,
+      'x-file-name': encodeURIComponent(String(filename)),
+    },
+    body: bytes,
+  }, opts);
+}
+
+// Future reservation manage updates need the visitor IP as a header, never in data.
+async function lnSubmitReservationUpdate(env, site, data, opts) {
+  const headers = { 'content-type': 'application/json' };
+  const visitorIp = opts && (opts.visitorIp || opts.ip);
+  if (visitorIp) headers['x-visitor-ip'] = String(visitorIp);
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
+}
+/* LN-SUBMIT:END */
 async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
   let b; try { b = JSON.parse(t) } catch { return __LNJ({ ok: false, error: 'Bad request' }, 400) }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return __LNJ({ ok: false, error: 'Bad request' }, 400);
   if (b.website) return __LNJ({ ok: true });
-  const name = __S(b.name, 120), phone = __S(b.phone, 40), email = __S(b.email, 200), loc = LN_CFG.locs.includes(b.location) ? b.location : LN_CFG.locs[0];
-  if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
-  const ip = req.headers.get('cf-connecting-ip') || '', ua = __S(req.headers.get('user-agent'), 300);
+  const name = __S(b.name, 120), phone = __S(b.phone, 40), email = __S(b.email, 200).toLowerCase(), elapsed = __lnElapsed(b);
   if (k === 'applications') {
-    const pos = __POS.includes(b.position) ? b.position : null; if (!pos || !b.consent) return __LNJ({ ok: false, error: 'Pick a position and check the box.' }, 400);
-    const days = (Array.isArray(b.days) ? b.days : []).filter(d => __DAYS.includes(d)), sh = (Array.isArray(b.shifts) ? b.shifts : []).filter(d => __SH.includes(d));
-    const r = await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,location) VALUES (?,'new',?,?,?,?,?,?,?,?,1,?,?,?) RETURNING id")
-      .bind(LN_CFG.biz, name, phone, email, pos, [days.join(', '), sh.join(', ')].filter(Boolean).join(' | '), __S(b.start, 10), __S(b.experience, 2000), __S(b.notes, 1000), ip, ua, loc).first();
-    lnAppSubmitted(env, ctx, r && r.id);
-    return __LNJ({ ok: true, id: r && r.id });
+    if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
+    if (!__lnPhoneOk(phone)) return __LNJ({ ok: false, error: 'Please enter a valid phone number.' }, 400);
+    if (email && !__EM.test(email)) return __LNJ({ ok: false, error: 'Please enter a valid email.' }, 400);
+    const locRaw = typeof b.location === 'string' ? b.location.trim() : '';
+    if (locRaw && !LN_CFG.locs.includes(locRaw)) return __LNJ({ ok: false, error: 'Please choose a location.' }, 400);
+    const pos = typeof b.position === 'string' ? b.position.trim() : '';
+    if (!__POS.includes(pos) || !__lnConsent(b.consent)) return __LNJ({ ok: false, error: 'Pick a position and check the box.' }, 400);
+    const days = (Array.isArray(b.days) ? b.days : []).filter(d => __DAYS.includes(d)), sh = (Array.isArray(b.shifts) ? b.shifts : []).filter(x => __SH.includes(x));
+    const availability = __S([days.join(', '), sh.join(', ')].filter(Boolean).join(' | '), 300);
+    const startRaw = typeof b.start === 'string' ? b.start.trim() : '';
+    if (startRaw && !__lnRealDate(startRaw)) return __LNJ({ ok: false, error: 'Please pick a valid start date.' }, 400);
+    const r = await lnSubmit(env, 'canrocks', 'application', { name, phone, email, position: pos, availability, start_date: startRaw, experience: __S(b.experience, 2000), notes: __S(b.notes, 1000), consent: true, location: locRaw || LN_CFG.locs[0], website: '', elapsed });
+    if (!r.ok) return __LNJ({ ok: false, error: r.error }, r.status || 503);
+    return __LNJ({ ok: true });
   }
   if (k === 'reservations') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.time || '')) return __LNJ({ ok: false, error: 'Pick a date and time.' }, 400);
-    const r = await env.DB.prepare("INSERT INTO cove_reservations (brand,status,name,phone,email,res_date,res_time,party_size,notes,ip,user_agent,location) VALUES (?,'new',?,?,?,?,?,?,?,?,?,?) RETURNING id")
-      .bind(LN_CFG.biz, name, phone, email, b.date, b.time, __S(b.party, 4), __S([b.occasion, b.notes].filter(Boolean).join(' | '), 1000), ip, ua, loc).first();
-    if (r && r.id && email && !__spam) { try { await env.PORTAL.fetch('https://ln-portal/internal/reservation-booked', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id: r.id }) }) } catch (e) { console.log('reservation-booked', e && e.message) } }
-    return __LNJ({ ok: true, id: r && r.id });
+    if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
+    if (!__lnPhoneOk(phone)) return __LNJ({ ok: false, error: 'Please enter a valid phone number.' }, 400);
+    if (email && !__EM.test(email)) return __LNJ({ ok: false, error: 'Please enter a valid email.' }, 400);
+    const locRaw = typeof b.location === 'string' ? b.location.trim() : '';
+    if (locRaw && !LN_CFG.locs.includes(locRaw)) return __LNJ({ ok: false, error: 'Please choose a location.' }, 400);
+    const res_date = typeof b.date === 'string' ? b.date.trim() : '', res_time = typeof b.time === 'string' ? b.time.trim() : '';
+    if (!__lnRealDate(res_date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(res_time)) return __LNJ({ ok: false, error: 'Pick a date and time.' }, 400);
+    const party = b.party == null ? '' : String(b.party).trim();
+    if (party === '13+') return __LNJ({ ok: false, error: 'For parties of 13 or more, please call us.' }, 400);
+    if (!(party === '21+' || (/^\d{1,2}$/.test(party) && Number(party) >= 1 && Number(party) <= 50))) return __LNJ({ ok: false, error: 'Please choose a valid party size.' }, 400);
+    const occ = typeof b.occasion === 'string' ? b.occasion.trim() : '', nraw = typeof b.notes === 'string' ? b.notes.trim() : '';
+    const notes = __S([occ, nraw].filter(Boolean).join(' | '), 1000);
+    const r = await lnSubmit(env, 'canrocks', 'reservation', { name, phone, email, res_date, res_time, party_size: party, notes, location: locRaw || LN_CFG.locs[0], website: '', elapsed });
+    if (!r.ok) return __LNJ({ ok: false, error: r.error }, r.status || 503);
+    return __LNJ({ ok: true });
   }
   // catering -> Mainframe (same path Meiji uses). CATERING_EMAIL_ENABLED stays false on ln-portal.
-  const p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip }) });
+  if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
+  const loc = LN_CFG.locs.includes(b.location) ? b.location : LN_CFG.locs[0];
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  const p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: LN_CFG.biz, name, phone, email: __S(b.email, 200), event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip }) });
   const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice; return __LNJ(j, p.status);
 }
 // ---- blog + sitemap ----
