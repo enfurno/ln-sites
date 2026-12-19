@@ -1,7 +1,7 @@
 // Proves the Feast Buffet and Taste of China shared worker template posts reservations to the
 // Mother Sauce portal API with exact allow-lists, location slugs, validation, retries and error
 // copy, stays behind the reservations module gate, never writes personal D1 or calls the old
-// reservation hook, and leaves catering on its existing PORTAL route.
+// reservation hook, and sends catering to the site-events API over HTTPS.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,9 +44,14 @@ const json = (o, status = 200) => new Response(typeof o === 'string' ? o : JSON.
 function mockFetch({ modules, submit } = {}) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
-    const rec = { url: String(url), method: init.method || 'GET', headers: new Headers(init.headers || {}), body: init.body };
+    const rec = { url: String(url), method: init.method || 'GET', headers: new Headers(init.headers || {}), body: init.body, signal: init.signal };
     calls.push(rec);
     if (rec.url.startsWith('https://mothersauce.app/api/public/modules/')) return json(modules ?? { reservations: true });
+    if (rec.url === 'https://portal.example/api/site-events/v1/catering') {
+      const body = JSON.parse(rec.body);
+      if (CFG_LOCS_OK && !CFG_LOCS_OK.includes(body.location)) return json({ ok: false, error: 'Pick an open location.' }, 400);
+      return json({ ok: true, id: 5 });
+    }
     if (rec.url.startsWith('https://portal.example/api/site-submit/v1/')) {
       if (submit) return submit(rec, calls.filter(c => c.url.startsWith('https://portal.example/api/site-submit/v1/')).length);
       return json({ ok: true, id: 1, duplicate: false }, 201);
@@ -55,25 +60,18 @@ function mockFetch({ modules, submit } = {}) {
   };
   return calls;
 }
+let CFG_LOCS_OK = null;
 
 const submitCalls = calls => calls.filter(c => c.url.startsWith('https://portal.example/api/site-submit/'));
 
 function envFor(slug, secret) {
-  const portalCalls = [];
   const env = {
     SITE_SUBMIT_SECRET: JSON.stringify({ current: secret, previous: '' }),
     SITE_SUBMIT_URL: 'https://portal.example',
-    PORTAL: {
-      fetch: async (url, init) => {
-        const u = String(url);
-        portalCalls.push({ url: u, init });
-        if (u === 'https://ln-portal/internal/catering') return json({ ok: true, id: 5 });
-        return json({}, 404);
-      },
-    },
   };
   Object.defineProperty(env, 'DB', { get() { throw new Error('env.DB must not be accessed'); } });
-  return { env, portalCalls };
+  Object.defineProperty(env, 'PORTAL', { get() { throw new Error('env.PORTAL must not be accessed'); } });
+  return { env };
 }
 
 async function post(slug, locs, pathname, payload, env, { form = false } = {}) {
@@ -302,9 +300,10 @@ for (const brand of brands) {
   assert.equal(JSON.parse(submitCalls(calls)[0].body).site, 'feastbuffet');
 }
 
-// Catering stays on its own PORTAL route, even while reservations modules are off.
+// Catering goes to the site-events API even while reservations modules are off.
 {
-  const { env, portalCalls } = envFor('feastbuffet', 'feast-secret');
+  const { env } = envFor('feastbuffet', 'feast-secret');
+  CFG_LOCS_OK = ['okc', 'midwest-city'];
   const calls = mockFetch({ modules: { reservations: false } });
   const r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', {
     name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', guests: '30',
@@ -312,11 +311,14 @@ for (const brand of brands) {
   }, env);
   assert.equal(r.status, 200);
   assert.equal(submitCalls(calls).length, 0, 'catering does not call /api/site-submit/v1');
-  const cat = portalCalls.find(c => c.url === 'https://ln-portal/internal/catering');
-  assert.ok(cat, 'catering still goes to /internal/catering');
-  const body = JSON.parse(cat.init.body);
+  const cat = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/catering');
+  assert.ok(cat, 'catering posts to the site-events API');
+  assert.equal(cat.headers.get('authorization'), 'Bearer feast-secret');
+  assert.equal(cat.signal, undefined, 'catering has no short client deadline');
+  const body = JSON.parse(cat.body);
   assert.equal(body.client, 'feastbuffet');
   assert.equal(body.name, 'Pat');
+  assert.equal(body.location, 'okc');
   assert.equal(body.spam, true, 'fast elapsed still flags catering as before');
 }
 
@@ -325,6 +327,8 @@ for (const brand of brands) {
   assert.ok(!TPL.includes('/internal/reservation-booked'), 'old reservation hook removed from template');
   assert.ok(!TPL.includes('INSERT INTO cove_reservations'), 'old personal D1 reservation insert removed');
   assert.ok(!TPL.includes('env.DB'), 'template no longer touches env.DB');
+  assert.ok(!TPL.includes('env.PORTAL'), 'template no longer uses env.PORTAL');
+  assert.ok(!TPL.includes('/internal/catering'), 'old catering hook removed from template');
   assert.match(UPLOAD_PROD, /keep_bindings:\s*\['secret_text'\]/, 'upload-prod sends keep_bindings for secret_text');
   assert.ok(UPLOAD_PROD.includes('secret_text:SITE_SUBMIT_SECRET'), 'upload-prod verifies SITE_SUBMIT_SECRET stays live');
 }

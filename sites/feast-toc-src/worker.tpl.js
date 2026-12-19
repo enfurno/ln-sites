@@ -232,6 +232,19 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
   return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
 }
 /* LN-SUBMIT:END */
+
+// Mother Sauce site-events POST over HTTPS with the per-site secret (no deadline: the portal saves
+// catering before PDF/email, so a short abort could report failure for a stored request).
+function lnPortalUrl(env, path) {
+  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
+}
+async function lnEventsPost(env, action, payload) {
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    body: JSON.stringify(payload),
+  });
+}
 const LOCS = Array.isArray(CFG.locs) ? CFG.locs : [];
 const __EM = /^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
 const __lnPhoneOk = v => { const s = String(v ?? '').trim(); const d = s.replace(/\D/g, ''); return /^[0-9+()\-.\s]{7,40}$/.test(s) && d.length >= 10 && d.length <= 15 };
@@ -241,7 +254,7 @@ const __lnPartyOk = p => p === '21+' || (/^\d{1,2}$/.test(p) && Number(p) >= 1 &
 
 // ---- real requests, not promises -------------------------------------------------------------
 // Reservations and catering render an actual form and post to this worker (/api/reserve, /api/catering).
-// Catering -> PORTAL internal/catering (unchanged); reservations -> Mother Sauce
+// Catering -> Mother Sauce site-events API; reservations -> Mother Sauce
 // /api/site-submit/v1/reservation through the shared ln-submit client. The location comes from the
 // page's selected location, so the form always posts one of the site's location slugs.
 const fld = (k, l, t, o) => `<div class="mf"><label for="m-${k}">${esc(l)}</label><input id="m-${k}" name="${k}" type="${t}"${o || ''}></div>`;
@@ -1609,7 +1622,7 @@ export default {
     if (ICONS[url.pathname]) { const [k, t] = ICONS[url.pathname]; const b = Uint8Array.from(atob(CFG.icons[k]), c => c.charCodeAt(0)); return new Response(b, { headers: { 'content-type': t, 'cache-control': 'public, max-age=86400' } }); }
     if (url.pathname === '/site.webmanifest') return new Response(JSON.stringify({ name: CFG.icon.name, short_name: CFG.icon.short, icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }], theme_color: CFG.icon.theme, background_color: CFG.icon.theme, display: 'standalone' }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=86400' } });
     const im = url.pathname.match(/^\/img\/([a-z_]+)\.webp$/); if (im && IMG[im[1]]) { const b = Uint8Array.from(atob(IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' } }); }
-    // ---- form intake: reservations post through the portal API; catering stays on PORTAL ----
+    // ---- form intake: reservations and catering post through the portal API over HTTPS ----
     if (url.pathname === '/api/reserve' || url.pathname === '/api/catering') {
       const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
       if (req.method !== 'POST') return J({ ok: false, error: 'Method not allowed' }, 405);
@@ -1627,8 +1640,7 @@ export default {
       const ip = req.headers.get('cf-connecting-ip') || '';
       if (url.pathname === '/api/catering') {
         if (!name || phone.replace(/\D/g, '').length < 10) return J({ ok: false, error: 'Please add your name and a phone number we can call or text.' }, 400);
-        if (!env.PORTAL) return J({ ok: false, error: 'This form is not connected yet. Please call us.' }, 503);
-        let p; try { p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), notes: S(b.notes, 2000), location: loc, ip, spam: fast }) }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
+        let p; try { p = await lnEventsPost(env, 'catering', { client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), notes: S(b.notes, 2000), location: loc, ip, spam: fast }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
         const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice;
         return J(j, p.status);
       }
