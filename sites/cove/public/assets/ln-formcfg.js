@@ -1,7 +1,7 @@
 /* LN form config v1. Applies Mainframe form settings to <form data-ln-cfg="reservations|applications|catering" data-biz="slug">.
-   Feed: https://portal.loadednacho.com/api/forms/<biz>?module=&loc=  -> {intro,confirm,party_min,party_max,lead_hours,fields:{key:{label,help,required,show}}}
+   Feed: https://mothersauce.app/api/forms/<biz>?module=&loc=  -> {intro,confirm,party_min,party_max,lead_hours,fields:{key:{label,help,required,show}}}
    With no config (or a failed feed) the form is left exactly as built. Mainframe's preview sends {lnFormCfg} by postMessage. */
-(function(){var FEED=window.LN_FORMS_FEED||'https://portal.loadednacho.com/api/forms/',ORIG='https://portal.loadednacho.com';
+(function(){var FEED=window.LN_FORMS_FEED||'https://mothersauce.app/api/forms/',ORIG='https://mothersauce.app';
 var CORE={reservations:['name','phone','date','time','party','location'],applications:['name','phone','position','location','consent'],catering:['name','phone','event_date','guests','location']};
 function lab(el){var f=el.form,l=el.id&&f.querySelector('label[for="'+el.id+'"]');if(l)return l;var w=el.closest('label');if(w&&w.querySelector('input,select,textarea')===el)return w;var fs=el.closest('fieldset');return fs&&fs.querySelector('legend')}
 function setLabelText(l,t){if(!l)return;t=String(t==null?'':t).replace(/[*\u2731]\s*$/,'').trim();var set=function(n){var o=n.textContent,s=/[*\u2731]\s*$/.test(o),lead=/^\s*/.exec(o)[0]||'';n.textContent=lead+t+(s?' *':' ');return true},ok=function(n){if(n.nodeType===3&&n.textContent.trim())return set(n);if(n.nodeType===1&&/^(SPAN|B|STRONG|I|EM|DIV|SMALL)$/.test(n.tagName)&&!n.querySelector('input,select,textarea')){if(n.children.length)return set(n);for(var j=0;j<n.childNodes.length;j++){if(ok(n.childNodes[j]))return true}}return false};for(var i=0;i<l.childNodes.length;i++){if(ok(l.childNodes[i]))return}if(!l.querySelector('input,select,textarea'))l.textContent=t}
