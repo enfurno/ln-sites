@@ -87,6 +87,10 @@
         "type": "service",
         "name": "PORTAL",
         "service": "ln-portal"
+      },
+      {
+        "type": "secret_text",
+        "name": "SITE_SUBMIT_SECRET"
       }
     ],
     "crons": [],
