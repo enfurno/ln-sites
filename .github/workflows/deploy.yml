@@ -41,6 +41,7 @@ jobs:
           node sites/canrocks/test-submit.mjs
           node sites/feast-toc-src/test-submit.mjs
           node sites/feast-toc-src/test-indexing.mjs
+          node sites/feast-toc-src/test-validators.mjs
           node sites/loadednacho/test-contact.mjs
           node sites/loadednacho/test-work.mjs
           node sites/loadednacho/test-schema-phone.mjs

@@ -1547,6 +1547,53 @@ ${tocFooter(v)}
 `;
 }
 
+// HTML validator: a repeat visit revalidates (304) instead of downloading the page again.
+//
+// Same two validators as the template site workers. While Email Obfuscation, Automatic HTTPS
+// Rewrites or Replace Insecure JS is on for a zone, Cloudflare removes an ETag from text/html, so
+// Last-Modified is the one a browser actually sends back. The date describes when the content last
+// changed, not what its bytes are, so a rewrite does not invalidate it. It is derived from the
+// bytes of the served HTML (first four hash bytes, fixed window ending 2026-09-09), so a copy,
+// hours, phone or menu change moves it by itself and nothing has to be remembered or bumped.
+// Dates do not run forward, so a conditional is answered only when the date matches exactly.
+// HEAD is intentionally untagged: there is no body to hash and a value invented for HEAD would not
+// match the GET. cache-control stays no-cache; no-transform is NOT used because it also switches
+// off Brotli/zstd compression (about 11x the transfer size on the first view).
+function lnContentDate(d) {
+  const n = ((d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3]) >>> 0;
+  const EPOCH = 788918400;       // 1995-01-01T00:00:00Z, fixed forever
+  const RANGE = 1000000000;      // a thousand million seconds: two pages share a date once in 10^9
+  return EPOCH + (n % RANGE);
+}
+
+async function lnTag(req, r) {
+  if (!r || r.webSocket || r.status === 101) return r;
+  const ct = r.headers.get('content-type') || '';
+  if (!/^text\/html/i.test(ct)) return r;
+  if (r.status !== 200) return r;
+  if (req.method !== 'GET') return r; // HEAD carries no body here, so a hash of it would not match the GET
+  const body = new Uint8Array(await r.arrayBuffer());
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+  const tag = 'W/"' + Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '"';
+  const h = new Headers(r.headers);
+  h.set('etag', tag);
+  h.set('cache-control', 'no-cache');
+  h.delete('content-length');
+  const stamp = lnContentDate(d);
+  h.set('last-modified', new Date(stamp * 1000).toUTCString());
+  // If-None-Match wins when both arrive (RFC 9110 13.1.2). A browser normally sends only the date,
+  // because the tag was removed from the 200 it stored.
+  const inmRaw = req.headers.get('if-none-match');
+  if (inmRaw !== null) {
+    const inm = inmRaw.split(',').map(s => s.trim().replace(/^W\//, ''));
+    if (inm.includes('*') || inm.includes(tag.slice(2))) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  } else {
+    const ims = Date.parse(req.headers.get('if-modified-since') || '');
+    if (Number.isFinite(ims) && Math.floor(ims / 1000) === stamp) return new Response(null, { status: 304, statusText: 'Not Modified', headers: h });
+  }
+  return new Response(body, { status: r.status, statusText: r.statusText, headers: h });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -1604,7 +1651,7 @@ export default {
     const [contact, hours, menu, social, jobs, mods, site] = await Promise.all([
       ms('/api/contact/' + s, ctx), ms('/api/hours/' + s, ctx), ms('/api/menu/' + s, ctx), ms('/api/social/' + s, ctx), ms('/api/jobs/' + s, ctx), ms('/api/public/modules/' + s, ctx), ms('/api/site/' + s, ctx)]);
     const { html, live } = page(url, { contact, hours, menu, social, jobs, mods, site });
-    return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...(INDEXABLE ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
-      'x-ms-live': Object.entries(live).map(([k, v]) => k + ':' + (v ? 1 : 0)).join(';') + ';modules:' + (mods ? 1 : 0) } });
+    return lnTag(req, new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...(INDEXABLE ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
+      'x-ms-live': Object.entries(live).map(([k, v]) => k + ':' + (v ? 1 : 0)).join(';') + ';modules:' + (mods ? 1 : 0) } }));
   }
 };
