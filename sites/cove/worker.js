@@ -180,13 +180,16 @@ async function lnEventsHit(env, payload) {
   } catch (e) {}
 }
 // Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
+// No deadline by default: the portal saves catering before PDF/email, so cutting the request short can
+// report failure for a request that was already stored.
 async function lnEventsPost(env, action, payload, timeoutMs) {
-  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), {
+  const init = {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
     body: JSON.stringify(payload),
-    signal: lnPortalSignal(timeoutMs || 8000),
-  });
+  };
+  if (timeoutMs) init.signal = lnPortalSignal(timeoutMs);
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), init);
 }
 // Capacity counts for one date (GET /resv-slots). Returns the Response: {used:{"HH:MM":{n,g}}}.
 async function lnEventsSlots(env, date, loc, timeoutMs) {
@@ -471,7 +474,7 @@ async function liveMenu(req,env){
    return{name:i.name+(i.soldOut?' (sold out today)':''),description:i.description||'',price:fmtPrice(i.price),...(m.tag?{tag:m.tag}:{})}})}}).filter(c=>c.items.length);
  return new Response(JSON.stringify({source:'mainframe',updated:d.updated||null,categories:cats}),{headers:{'content-type':'application/json','cache-control':'public, max-age=60','x-menu-source':'ln-portal'}});
 }
-const __lnInner ={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}ctx.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(req.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await lnPortalGet(env,'/api/hours/catfishcove',2500)}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});ctx.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const u=new URL(req.url);
+const __lnInner ={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}if(!d||typeof d!=='object'||Array.isArray(d))d={};ctx.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(req.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await lnPortalGet(env,'/api/hours/catfishcove',2500)}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});ctx.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const u=new URL(req.url);
  if(u.pathname==='/api/site'){const d=await lnBridgeH(env,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
  if(u.pathname==='/ln-hours.js')return new Response(lnBridgeClient(),{headers:{'content-type':'application/javascript; charset=utf-8','cache-control':'public, max-age=300'}});
  if(u.pathname==='/api/menu'){try{return await liveMenu(req,env)}catch(e){return J({ok:false,error:'menu unavailable'},502)}}
@@ -582,6 +585,7 @@ async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
   let b; try { b = JSON.parse(t) } catch { return __LNJ({ ok: false, error: 'Bad request' }, 400) }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return __LNJ({ ok: false, error: 'Bad request' }, 400);
   const __tm = fgTiming(b, false); if (__tm === 'honeypot') return __LNJ({ ok: true }); const __spam = __tm === 'fast' ? 1 : 0; // v35: fast = saved + flagged, not dropped
   const name = __S(b.name, 120), phone = __S(b.phone, 40), email = __S(b.email, 200), loc = LN_CFG.locs.includes(b.location) ? b.location : LN_CFG.locs[0];
   if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);

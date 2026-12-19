@@ -58,6 +58,7 @@ function mock(handler) {
       method: init.method,
       headers: new Headers(init.headers || {}),
       body: init.body,
+      signal: init.signal,
     };
     if (rec.url === PUBLIC_MODULES) {
       portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body } });
@@ -524,6 +525,7 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
   const cat = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/catering');
   assert.ok(cat, 'catering posts to the site-events API');
   assert.equal(cat.headers.get('authorization'), 'Bearer cove-secret');
+  assert.equal(cat.signal, undefined, 'catering has no short client deadline that could report failure after the portal saved it');
   assert.equal(JSON.parse(cat.body).ip, '203.0.113.5');
 }
 {
@@ -540,6 +542,22 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
   const slots = calls.find(c => c.url.startsWith('https://portal.example/api/site-events/v1/resv-slots'));
   assert.ok(slots, 'capacity read goes to the site-events API');
   assert.equal(slots.headers.get('authorization'), 'Bearer cove-secret');
+}
+
+// Non-object JSON bodies: hit still answers 204, catering is rejected with 400 and no portal write.
+{
+  const { env } = envFor();
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://catfishcove.co/api/hit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].body).path, '/');
+  const c = await w.fetch(new Request('https://catfishcove.co/api/catering', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil() {} });
+  assert.equal(c.status, 400);
+  assert.equal(calls.length, 1, 'null catering body never reaches the site-events API');
 }
 
 console.log('cove form submit: all checks pass');
