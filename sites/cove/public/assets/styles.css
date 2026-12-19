@@ -104,6 +104,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(-
 .soc-facebook{--c:#1877f2}.soc-instagram{--c:#d6336c}.soc-tiktok{--c:#111}.soc-google{--c:#2f7d4a}
 .soc:hover,.soc:focus-visible{background:var(--c);color:#fff;transform:translateY(-2px)}
 .copy{text-align:center;color:#bfae98;font-size:.95rem;margin-top:2.5rem;padding:0 5vw}
+.copy a{color:inherit;text-decoration:underline}
 /* reveal */
 .reveal{opacity:0;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}.reveal.in{opacity:1;transform:none}
 /* sections on cream: deal colors */

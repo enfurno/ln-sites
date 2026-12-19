@@ -44,6 +44,7 @@ jobs:
           node sites/loadednacho/test-work.mjs
           node sites/loadednacho/test-packages.mjs
           node sites/loadednacho/test-submit.mjs
+          node tools/test-privacy-notices.mjs
           node tools/offers.mjs --check
           node tools/test-offers.mjs
           node tools/test-etag.mjs
