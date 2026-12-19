@@ -216,10 +216,14 @@ const reserve = {
   assert.equal(r.body.ok, false);
   assert.match(r.body.error, /phone number/i);
   assert.equal(calls.length, 0, 'local validation errors never reach the portal');
-  r = await submit('/api/club', { ...club, birthday: 'not-a-date', phone: '', elapsed: 3600001 }, env);
+  r = await submit('/api/club', { ...club, birthday: '1990-07-14junk' }, env);
   assert.equal(r.status, 200);
   assert.equal(calls.length, 1);
-  const data = JSON.parse(calls[0].body).data;
+  assert.equal(JSON.parse(calls[0].body).data.birthday, '', 'trailing characters in birthday are not truncated into a valid date');
+  r = await submit('/api/club', { ...club, birthday: 'not-a-date', phone: '', elapsed: 3600001 }, env);
+  assert.equal(r.status, 200);
+  assert.equal(calls.length, 2);
+  const data = JSON.parse(calls[1].body).data;
   assert.equal(data.birthday, '', 'invalid birthday is emptied');
   assert.equal(data.phone, '', 'phone is optional');
   assert.equal(data.elapsed, 3600000, 'elapsed capped at 3,600,000');
@@ -375,7 +379,7 @@ const reserve = {
 {
   const { env } = envFor();
   const calls = mock(() => new Response('{"ok":true}', { status: 201 }));
-  for (const [field, value] of [['date', '2027-02-30'], ['date', 'soon'], ['time', '25:00'], ['time', '9:00']]) {
+  for (const [field, value] of [['date', '2027-02-30'], ['date', 'soon'], ['date', '2027-03-02x'], ['time', '25:00'], ['time', '9:00'], ['time', '19:300'], ['time', '19:30x']]) {
     const r = await submit('/api/reserve', { ...reserve, [field]: value }, env);
     assert.equal(r.status, 400, field + '=' + value);
     assert.deepEqual(r.body, { ok: false, error: 'Pick a date and time.' });

@@ -214,7 +214,7 @@ const __site={async scheduled(ev,env,ctx){ctx.waitUntil(retryPending(env,100))},
   if(!LOCS.includes(loc))return J({ok:false,error:'Please choose a location.'},400);
   if(phone&&!phoneOk(phone))return J({ok:false,error:'Please enter a valid phone number, or leave it blank.'},400);
   if(!(d.consent==='yes'||d.consent===true))return J({ok:false,error:'Please check the consent box.'},400);
-  const bdRaw=clean(d.birthday,10),birthday=lnRealDate(bdRaw)?bdRaw:'';
+  const bdRaw=typeof d.birthday==='string'?d.birthday.trim():'',birthday=lnRealDate(bdRaw)?bdRaw:'';
   const r=await lnSubmit(env,'meiji','loyalty-member',{name,email,phone,birthday,location:loc,consent:true,website:'',elapsed:lnElapsed(d)});
   if(!r.ok)return J({ok:false,error:r.error},r.status||503);
   return J({ok:true});}
@@ -470,7 +470,7 @@ async function lnNewApi(req, env, k, ctx) {
     const bloc = rawLoc || 'midwest-city';
     const days = (Array.isArray(b.days) ? b.days : []).filter(d => __DAYS.includes(d)), sh = (Array.isArray(b.shifts) ? b.shifts : []).filter(d => __SH.includes(d));
     const availability = __S([days.join(', '), sh.join(', ')].filter(Boolean).join(' | '), 300);
-    const startRaw = __S(b.start, 10), start_date = lnRealDate(startRaw) ? startRaw : '';
+    const startRaw = b.start == null ? '' : String(b.start).trim(), start_date = lnRealDate(startRaw) ? startRaw : '';
     const r = await lnSubmit(env, 'meiji', 'application', { name, phone, email: emailL, position: pos, availability, start_date, experience: __S(b.experience, 2000), notes: __S(b.notes, 1000), consent: true, location: bloc, website: '', elapsed: lnElapsed(b) });
     if (!r.ok) return __LNJ({ ok: false, error: r.error }, r.status || 503);
     return __LNJ({ ok: true });
@@ -479,9 +479,9 @@ async function lnNewApi(req, env, k, ctx) {
     if (!phoneOk(phone)) return __LNJ({ ok: false, error: 'Please enter a valid phone number.' }, 400);
     const emailL = email.toLowerCase();
     if (emailL && !EM.test(emailL)) return __LNJ({ ok: false, error: 'Please enter a valid email.' }, 400);
-    const res_date = __S(b.date, 10), res_time = __S(b.time, 5);
+    const res_date = b.date == null ? '' : String(b.date).trim(), res_time = b.time == null ? '' : String(b.time).trim();
     if (!lnRealDate(res_date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(res_time)) return __LNJ({ ok: false, error: 'Pick a date and time.' }, 400);
-    const party = __S(b.party, 4);
+    const party = b.party == null ? '' : String(b.party).trim();
     if (party === '13+') return __LNJ({ ok: false, error: 'For parties of 13 or more, please call (405) 931-3668.' }, 400);
     if (!(party === '21+' || (/^\d{1,2}$/.test(party) && Number(party) >= 1 && Number(party) <= 50))) return __LNJ({ ok: false, error: 'Please choose a valid party size.' }, 400);
     const rawLoc = b.location == null ? '' : String(b.location).trim();
