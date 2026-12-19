@@ -27,6 +27,22 @@ for (const c of clients) {
 }
 
 ok(/<a class="proj reveal" href="https:\/\/meijiok\.com\/"[^>]*><div class="shot"><img src="\/assets\/img\/work-meiji-full\.webp"/.test(html), 'the first card is the new Meiji capture');
+
+// Every Work card claim matches the live destination (checked 2026-12-19).
+const card = slug => (html.match(new RegExp('<a class="proj reveal" href="[^"]+"[^>]*><div class="shot"><img src="/assets/img/work-' + slug + '-full\\.webp"[\\s\\S]*?<\\/a>')) || [''])[0];
+for (const [slug, live] of [['meiji', 'https://meijiok.com/'], ['cove', 'https://catfishcove.co'], ['feast', 'https://feastbuffetok.com'], ['toc', 'https://tasteofchinaok.com']]) {
+  const c = card(slug);
+  ok(c.includes('href="' + live + '"') && /<span class="go">View site</.test(c), 'card ' + slug + ' links to its live site and says View site');
+  ok(!/concept site|View demo/.test(c), 'card ' + slug + ' does not label a live client a demo or concept');
+}
+ok(!/two locations|2 locations/.test(card('meiji')), 'Meiji card does not claim two open locations');
+ok(/OKC – Memorial/.test(card('meiji')) && /coming soon/.test(card('meiji')), 'Meiji card notes OKC – Memorial coming soon');
+ok(!/online ordering(?! and to-go coming soon)/.test(card('cove')) && /coming soon/.test(card('cove')), 'Cove card marks online ordering as coming soon');
+ok(/Club Cove/.test(card('cove')), 'Cove card keeps the live Club Cove loyalty sign-up');
+ok(!/rewards club/i.test(card('feast')), 'Feast card drops the rewards club the live site does not have');
+ok(/Oklahoma City and Midwest City/.test(card('feast')) && /2 locations/.test(card('feast')), 'Feast card says two locations');
+ok(!/live menus/i.test(card('toc')), 'Taste of China card does not claim live menus');
+for (const slug of ['canrocks', 'rexters']) ok(/<span class="tag">Preview/.test(card(slug)), 'preview card ' + slug + ' stays marked Preview');
 ok(cards.every(c => /^https:\/\//.test((c[0].match(/href="([^"]+)"/) || [])[1] || '')), 'every card opens an https client site');
 ok(cards.slice(7).every(c => /aria-hidden="true"/.test(c[0])), 'the clones are hidden from assistive tech');
 
