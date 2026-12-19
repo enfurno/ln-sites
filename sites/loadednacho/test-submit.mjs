@@ -247,6 +247,66 @@ const contact = {
   assert.ok(!JSON.stringify(r.body).includes('network down'));
 }
 
+// Elapsed is capped at the portal maximum (3,600,000 ms) before both contact and subscriber calls;
+// fast timings are preserved.
+{
+  const calls = mock(() => new Response('{"ok":true,"id":11,"duplicate":false}', { status: 201 }));
+  let r = await submit('/api/contact', { ...contact, elapsed: 3600001 });
+  assert.equal(r.status, 200);
+  r = await submit('/api/contact', { ...contact, elapsed: 800 });
+  assert.equal(r.status, 200);
+  r = await submit('/api/subscribe', { name: 'Pat', email: 'pat@example.com', elapsed: 3600001, website: '' });
+  assert.equal(r.status, 200);
+  assert.equal(calls.length, 3);
+  assert.equal(JSON.parse(calls[0].body).data.elapsed, 3600000, 'contact elapsed capped');
+  assert.equal(JSON.parse(calls[1].body).data.elapsed, 800, 'fast contact timing preserved');
+  assert.equal(JSON.parse(calls[2].body).data.elapsed, 3600000, 'subscriber elapsed capped');
+}
+
+// Invalid phone text is rejected before any portal call; portal-valid punctuation still passes.
+{
+  const calls = mock(() => new Response('{"ok":true,"id":12,"duplicate":false}', { status: 201 }));
+  let r = await submit('/api/contact', { ...contact, phone: '405-555-0101 ext 2' });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.ok, false);
+  assert.match(r.body.error, /phone number/i);
+  assert.equal(calls.length, 0, 'invalid phone never reaches the portal');
+  r = await submit('/api/contact', { ...contact, phone: '123' });
+  assert.equal(r.status, 400);
+  assert.equal(calls.length, 0, 'too-short phone never reaches the portal');
+  r = await submit('/api/contact', { ...contact, phone: '+1 (405) 555.0101' });
+  assert.equal(r.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].body).data.phone, '+1 (405) 555.0101');
+}
+
+// A broken 201 response stream is retried with the same key; the 200 replay succeeds.
+{
+  delays = [];
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), headers: new Headers(init.headers || {}) });
+    if (calls.length === 1) {
+      return new Response(new ReadableStream({ start(c) { c.error(new Error('body stream broke')); } }), { status: 201 });
+    }
+    return new Response('{"ok":true,"id":5,"duplicate":true}', { status: 200 });
+  };
+  const r = await submit('/api/contact', contact);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true });
+  assert.equal(calls.length, 2, 'broken 201 stream retried');
+  assert.equal(new Set(calls.map(c => c.headers.get('idempotency-key'))).size, 1, 'replay reuses the key');
+}
+
+// Malformed JSON on a 201 is terminal, not a transport retry.
+{
+  const calls = mock(() => new Response('not json', { status: 201 }));
+  const r = await submit('/api/contact', contact);
+  assert.equal(r.status, 503);
+  assert.deepEqual(r.body, { ok: false, error: OUTAGE });
+  assert.equal(calls.length, 1);
+}
+
 // Honeypot is dropped before any portal call.
 {
   const calls = mock(() => new Response('{"ok":true,"id":10,"duplicate":false}', { status: 201 }));

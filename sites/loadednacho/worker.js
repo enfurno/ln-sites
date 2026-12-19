@@ -123,8 +123,9 @@ async function fgFindDup(env, o) {
 // Idempotency-Key: UUID and body { site, submitted_at, data }.
 // SITE_SUBMIT_SECRET is JSON text {"current":"<token>","previous":"<token or empty>"};
 // only the current token is sent as Bearer, never the raw JSON text.
-// Retries only network, 429 and 503, at most three retries reusing the same key.
-// A 400, 401, 403 or 409 is never retried. No personal D1 fallback.
+// Retries only network, 429, 503 and broken 200/201 response streams, at most three retries
+// reusing the same key. Malformed JSON and 400, 401, 403 or 409 are never retried.
+// No personal D1 fallback.
 const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
 const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
 const LN_SUBMIT_CHECK = 'Please check the form and try again.';
@@ -201,13 +202,25 @@ async function lnSubmitRequest(env, path, init, opts) {
       if (attempt + 1 < attempts) continue;
       return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
     }
-    let j = null;
-    try { j = await res.json(); } catch (e) {}
-    if (res.status === 429 || res.status === 503) {
+    const status = res.status;
+    if (status === 429 || status === 503) {
       if (attempt + 1 < attempts) continue;
-      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || (res.status === 429 ? 'rate_limited' : 'temporarily_unavailable') };
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 429 ? 'rate_limited' : 'temporarily_unavailable' };
     }
-    return lnSubmitOutcome(res.status, j);
+    let text;
+    try {
+      text = await res.text();
+    } catch (e) {
+      // A committed write can lose its response stream after headers; replay safely with the same key.
+      if (status === 200 || status === 201) {
+        if (attempt + 1 < attempts) continue;
+        return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+      }
+      return lnSubmitOutcome(status, null);
+    }
+    let j = null;
+    if (text) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    return lnSubmitOutcome(status, j);
   }
   return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
 }
@@ -249,6 +262,8 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
 const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
+const PHONE_RE=/^[0-9+()\-.\s]{7,40}$/;
+const phoneOk=v=>{const s=String(v==null?'':v).trim();if(!s)return true;const d=s.replace(/\D/g,'');return PHONE_RE.test(s)&&d.length>=7&&d.length<=15};
 const BREVO_LIST_ID=3;// Brevo list "Loaded Nacho Leads"
 async function brevoLead(env,c){if(!env.BREVO_API_KEY)return;try{const [first,...rest]=c.name.split(/\s+/);
  const r=await fetch('https://api.brevo.com/v3/contacts',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
@@ -266,11 +281,13 @@ const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/
   const __tm=fgTiming(d,false);if(__tm==='honeypot')return J({ok:true});
   const email=clean(d.email,200).toLowerCase();
   if(!EM.test(email))return J({ok:false,error:LN_SUBMIT_CHECK},400);
-  const meta={website:clean(d.website,200),elapsed:Number(d.elapsed)||0};
-  if(u.pathname==='/api/contact'){const name=clean(d.name,120),message=clean(d.message,4000);
+  const eRaw=Number(d.elapsed);const elapsed=Number.isFinite(eRaw)&&eRaw>0?Math.min(eRaw,3600000):0;
+  const meta={website:clean(d.website,200),elapsed};
+  if(u.pathname==='/api/contact'){const name=clean(d.name,120),message=clean(d.message,4000),phone=clean(d.phone,40);
    if(!name||!message)return J({ok:false,error:LN_SUBMIT_CHECK},400);
+   if(!phoneOk(phone))return J({ok:false,error:'Please enter a valid phone number, or leave it blank.'},400);
    const subscribe=d.subscribe===true||d.subscribe===1||d.subscribe==='1'||d.subscribe==='on'||d.subscribe==='true';
-   const r=await lnSubmit(env,'loadednacho','contact',{name,email,phone:clean(d.phone,40),business:clean(d.business,160),service:clean(d.service,80),message,location:clean(d.location,64),...meta,subscribe});
+   const r=await lnSubmit(env,'loadednacho','contact',{name,email,phone,business:clean(d.business,160),service:clean(d.service,80),message,location:clean(d.location,64),...meta,subscribe});
    if(!r.ok)return J({ok:false,error:r.error},r.status||503);
   }else{const r=await lnSubmit(env,'loadednacho','subscriber',{name:clean(d.name,120),email,...meta});if(!r.ok)return J({ok:false,error:r.error},r.status||503);}
   return J({ok:true});}

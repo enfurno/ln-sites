@@ -6,8 +6,9 @@
 // Idempotency-Key: UUID and body { site, submitted_at, data }.
 // SITE_SUBMIT_SECRET is JSON text {"current":"<token>","previous":"<token or empty>"};
 // only the current token is sent as Bearer, never the raw JSON text.
-// Retries only network, 429 and 503, at most three retries reusing the same key.
-// A 400, 401, 403 or 409 is never retried. No personal D1 fallback.
+// Retries only network, 429, 503 and broken 200/201 response streams, at most three retries
+// reusing the same key. Malformed JSON and 400, 401, 403 or 409 are never retried.
+// No personal D1 fallback.
 const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
 const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
 const LN_SUBMIT_CHECK = 'Please check the form and try again.';
@@ -84,13 +85,25 @@ async function lnSubmitRequest(env, path, init, opts) {
       if (attempt + 1 < attempts) continue;
       return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
     }
-    let j = null;
-    try { j = await res.json(); } catch (e) {}
-    if (res.status === 429 || res.status === 503) {
+    const status = res.status;
+    if (status === 429 || status === 503) {
       if (attempt + 1 < attempts) continue;
-      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || (res.status === 429 ? 'rate_limited' : 'temporarily_unavailable') };
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 429 ? 'rate_limited' : 'temporarily_unavailable' };
     }
-    return lnSubmitOutcome(res.status, j);
+    let text;
+    try {
+      text = await res.text();
+    } catch (e) {
+      // A committed write can lose its response stream after headers; replay safely with the same key.
+      if (status === 200 || status === 201) {
+        if (attempt + 1 < attempts) continue;
+        return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+      }
+      return lnSubmitOutcome(status, null);
+    }
+    let j = null;
+    if (text) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    return lnSubmitOutcome(status, j);
   }
   return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
 }
