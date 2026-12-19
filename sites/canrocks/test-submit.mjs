@@ -23,23 +23,20 @@ async function freshWorker() {
   return (await import(new URL('./worker.js', import.meta.url).href + '?submit=' + Math.random())).default;
 }
 
+const PUBLIC_MODULES = 'https://portal.example/api/public/modules/canrocks';
+const EVENTS_CATERING = 'https://portal.example/api/site-events/v1/catering';
+let portalCalls = [];
+let envModules = {};
 function envFor({ modules = {}, catering = false } = {}) {
-  const portalCalls = [];
+  portalCalls = [];
+  envModules = modules;
   const env = {
     SITE_SUBMIT_SECRET: JSON.stringify({ current: 'canrocks-secret', previous: '' }),
     SITE_SUBMIT_URL: 'https://portal.example',
-    PORTAL: {
-      fetch: async (url, init) => {
-        const u = String(url);
-        portalCalls.push({ url: u, init });
-        if (u === 'https://ln-portal/api/modules/canrocks') return new Response(JSON.stringify(modules), { status: 200, headers: { 'content-type': 'application/json' } });
-        if (catering && u === 'https://ln-portal/internal/catering') return new Response('{"ok":true,"id":5}', { status: 200, headers: { 'content-type': 'application/json' } });
-        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      },
-    },
   };
   Object.defineProperty(env, 'DB', { get() { throw new Error('env.DB must not be accessed'); } });
   Object.defineProperty(env, 'RESUMES', { get() { throw new Error('env.RESUMES must not be accessed'); } });
+  Object.defineProperty(env, 'PORTAL', { get() { throw new Error('env.PORTAL must not be accessed'); } });
   return { env, portalCalls };
 }
 
@@ -51,7 +48,18 @@ function mock(handler) {
       method: init.method,
       headers: new Headers(init.headers || {}),
       body: init.body,
+      signal: init.signal,
     };
+    if (rec.url === PUBLIC_MODULES) {
+      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body } });
+      return new Response(JSON.stringify(envModules), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (rec.url === EVENTS_CATERING) {
+      const body = JSON.parse(rec.body);
+      if (body.location !== 'norman') return new Response('{"ok":false,"error":"Pick an open location."}', { status: 400, headers: { 'content-type': 'application/json' } });
+      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body }, headers: rec.headers, signal: rec.signal });
+      return new Response('{"ok":true,"id":5}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     calls.push(rec);
     return handler(rec, calls.length);
   };
@@ -73,8 +81,8 @@ async function submit(path, payload, env) {
 }
 
 function assertNoOldHooks(portalCalls) {
-  assert.ok(portalCalls.some(c => c.url === 'https://ln-portal/api/modules/canrocks'), 'module gate read /api/modules/canrocks');
-  assert.ok(!portalCalls.some(c => c.url.includes('/internal/application-submitted') || c.url.includes('/internal/reservation-booked')), 'no old form hooks');
+  assert.ok(portalCalls.some(c => c.url === PUBLIC_MODULES), 'module gate read /api/public/modules/canrocks');
+  assert.ok(!portalCalls.some(c => c.url.includes('/internal/') || c.url.includes('/api/modules/')), 'no old hooks or admin modules read');
 }
 
 function ok201(rec, kind) {
@@ -173,7 +181,7 @@ const reserve = {
     assert.equal(body.data[k], undefined, k + ' is not forwarded');
     assert.equal(k in body.data, false, k + ' key is absent');
   }
-  assert.ok(!portalCalls.some(c => c.url.includes('/internal/jobcheck')), 'no jobcheck route for Canrocks');
+  assert.ok(!portalCalls.some(c => c.url.includes('/site-events/v1/jobcheck') || c.url.includes('/internal/jobcheck')), 'no jobcheck route for Canrocks');
   assert.ok(!calls.some(c => c.url.includes('application-attachment')), 'no resume attachment upload exists for Canrocks');
   assertNoOldHooks(portalCalls);
   assert.ok(!JSON.stringify(r.body).includes('77') && !JSON.stringify(r.body).includes('canrocks-secret'));
@@ -412,19 +420,46 @@ const reserve = {
   }
 }
 
-// --- catering stays on its own route (no site-submit API call) ---
+// --- catering goes to the site-events API with the open location slug, never the form submit API ---
 {
   const { env, portalCalls } = envFor({ catering: true });
   const calls = mock(() => new Response('{"ok":true}', { status: 201 }));
   const r = await submit('/api/catering', { name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', event_time: '12:00', guests: '30', service: 'Buffet', notes: '', location: 'norman', elapsed: 900 }, env);
   assert.equal(r.status, 200);
   assert.equal(calls.length, 0, 'catering does not call /api/site-submit/v1');
-  const cat = portalCalls.find(c => c.url === 'https://ln-portal/internal/catering');
-  assert.ok(cat, 'catering still goes to /internal/catering');
+  const cat = portalCalls.find(c => c.url === EVENTS_CATERING);
+  assert.ok(cat, 'catering posts to the site-events API');
+  assert.equal(cat.headers.get('authorization'), 'Bearer canrocks-secret');
+  assert.equal(cat.signal, undefined, 'catering has no short client deadline');
   const body = JSON.parse(cat.init.body);
   assert.equal(body.client, 'canrocks');
   assert.equal(body.name, 'Pat');
   assert.equal(body.location, 'norman');
+  // A missing location defaults to the open Norman slug.
+  const r2 = await submit('/api/catering', { name: 'Sam', phone: '4055550102', email: 'sam@example.com', event_date: '2030-03-03', event_time: '12:00', guests: '30', service: 'Buffet', notes: '', elapsed: 900 }, env);
+  assert.equal(r2.status, 200);
+  assert.equal(JSON.parse(portalCalls.filter(c => c.url === EVENTS_CATERING)[1].init.body).location, 'norman');
+}
+// Visit beacon goes to the site-events API with the site secret and never env.PORTAL.
+{
+  const { env } = envFor();
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://canrocks.loadednacho.com/api/hit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': 'ua-test' },
+    body: JSON.stringify({ p: '/menu?x', r: 'https://x.test/', q: '?utm_source=a', t: 0 }),
+  }), env, { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  const hit = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/hit');
+  assert.ok(hit, 'visit beacon posts to the site-events API');
+  assert.equal(hit.headers.get('authorization'), 'Bearer canrocks-secret');
+  assert.equal(JSON.parse(hit.body).host, 'canrocks.loadednacho.com');
+  assert.equal(calls.length, 1);
+  const nul = await w.fetch(new Request('https://canrocks.loadednacho.com/api/hit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil() {} });
+  assert.equal(nul.status, 204);
 }
 
 console.log('canrocks form submit: all checks pass');
