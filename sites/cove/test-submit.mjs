@@ -29,31 +29,25 @@ function hoursPayload() {
   return { locations: [{ slug: 'yukon', hours: days.map(day => ({ day, open: '11:00', close: '21:00' })) }] };
 }
 
+const PUBLIC_MODULES = 'https://portal.example/api/public/modules/catfishcove';
+const PUBLIC_HOURS = 'https://portal.example/api/hours/catfishcove';
+const EVENTS_JOBCALL = 'https://portal.example/api/site-events/v1/jobcheck';
+let portalCalls = [];
 function envFor() {
-  const portalCalls = [];
+  portalCalls = [];
   const env = {
     SITE_SUBMIT_SECRET: JSON.stringify({ current: 'cove-secret', previous: '' }),
     SITE_SUBMIT_URL: 'https://portal.example',
-    PORTAL: {
-      fetch: async (url, init) => {
-        const u = String(url);
-        portalCalls.push({ url: u, init });
-        if (u === 'https://ln-portal/api/modules/catfishcove') return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-        if (u === 'https://ln-portal/api/hours/catfishcove') return new Response(JSON.stringify(hoursPayload()), { status: 200, headers: { 'content-type': 'application/json' } });
-        if (u === 'https://ln-portal/internal/jobcheck') return new Response('{"ok":true,"job_id":"12","title":"Line Cook"}', { status: 200, headers: { 'content-type': 'application/json' } });
-        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      },
-    },
   };
   Object.defineProperty(env, 'DB', { get() { throw new Error('env.DB must not be accessed'); } });
   Object.defineProperty(env, 'RESUMES', { get() { throw new Error('env.RESUMES must not be accessed'); } });
+  Object.defineProperty(env, 'PORTAL', { get() { throw new Error('env.PORTAL must not be accessed'); } });
   return { env, portalCalls };
 }
 
 function assertPortalClean(portalCalls) {
-  assert.ok(portalCalls.some(c => c.url === 'https://ln-portal/api/modules/catfishcove'), 'module gate read /api/modules/catfishcove');
-  assert.ok(!portalCalls.some(c => c.url.includes('/internal/application-submitted') || c.url.includes('/internal/reservation-booked')), 'no old form hooks');
-  assert.ok(!portalCalls.some(c => c.url.includes('/api/forms/')), '/api/forms/ must not be called on POST');
+  assert.ok(portalCalls.some(c => c.url === PUBLIC_MODULES), 'module gate read /api/public/modules/catfishcove');
+  assert.ok(!portalCalls.some(c => c.url.includes('/internal/') || c.url.includes('/api/forms/') || c.url.includes('/api/modules/')), 'no old hooks, form rules or admin modules read');
 }
 
 function mock(handler) {
@@ -64,7 +58,20 @@ function mock(handler) {
       method: init.method,
       headers: new Headers(init.headers || {}),
       body: init.body,
+      signal: init.signal,
     };
+    if (rec.url === PUBLIC_MODULES) {
+      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body } });
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (rec.url === PUBLIC_HOURS) {
+      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body } });
+      return new Response(JSON.stringify(hoursPayload()), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (rec.url === EVENTS_JOBCALL) {
+      portalCalls.push({ url: rec.url, init: { method: rec.method, body: rec.body }, headers: rec.headers, signal: rec.signal });
+      return new Response('{"ok":true,"job_id":"12","title":"Line Cook"}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     calls.push(rec);
     return handler(rec, calls.length);
   };
@@ -260,8 +267,10 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
   assert.equal(data.position, 'Line Cook');
   assert.equal(String(data.job_id), '12');
   assert.equal(data.job_title, 'Line Cook');
-  const jc = portalCalls.find(c => c.url === 'https://ln-portal/internal/jobcheck');
-  assert.ok(jc, 'jobcheck called');
+  const jc = portalCalls.find(c => c.url === EVENTS_JOBCALL);
+  assert.ok(jc, 'jobcheck called on the site-events API');
+  assert.equal(jc.headers.get('authorization'), 'Bearer cove-secret');
+  assert.ok(jc.signal, 'jobcheck keeps a bounded timeout');
   assert.deepEqual(JSON.parse(jc.init.body), { client: 'catfishcove', job_id: 12, location: null });
   assertPortalClean(portalCalls);
 }
@@ -476,6 +485,99 @@ const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
   assert.equal(r.status, 503);
   assert.deepEqual(r.body, { ok: false, error: OUTAGE });
   assert.equal(calls.length, 1, '401 is never retried');
+}
+
+// --- site-events API: visit beacon, catering and reservation capacity over HTTPS with the site secret ---
+{
+  const { env } = envFor();
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://catfishcove.co/api/hit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': 'ua-test' },
+    body: JSON.stringify({ p: '/menu?x', r: 'https://x.test/', q: '?utm_source=a', t: 0 }),
+  }), env, { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  const hit = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/hit');
+  assert.ok(hit, 'visit beacon posts to the site-events API');
+  assert.equal(hit.headers.get('authorization'), 'Bearer cove-secret');
+  const hb = JSON.parse(hit.body);
+  assert.equal(hb.host, 'catfishcove.co');
+  assert.equal(hb.path, '/menu?x');
+  assert.equal(hb.t, 0);
+  assert.equal(calls.length, 1);
+}
+{
+  // Mock follows the portal rule: a brand with locations only accepts an exact open slug.
+  const { env } = envFor();
+  const calls = mock((rec) => {
+    if (rec.url === 'https://portal.example/api/site-events/v1/catering') {
+      const body = JSON.parse(rec.body);
+      if (body.location !== 'yukon') return new Response('{"ok":false,"error":"Pick an open location."}', { status: 400, headers: { 'content-type': 'application/json' } });
+      return new Response('{"ok":true,"id":7,"notice":"sent"}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  });
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://catfishcove.co/api/catering', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.5' },
+    body: JSON.stringify({ name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2027-02-10', event_time: '12:00', guests: '20', service: 'pickup', location: '*', notes: 'hi', elapsed: 5000 }),
+  }), env, { waitUntil() {} });
+  assert.equal(res.status, 200, 'wildcard location from the form is mapped to the open Yukon slug');
+  assert.deepEqual(await res.json(), { ok: true, id: 7 });
+  const cats = calls.filter(c => c.url === 'https://portal.example/api/site-events/v1/catering');
+  const first = cats[0];
+  assert.ok(first, 'catering posts to the site-events API');
+  assert.equal(first.headers.get('authorization'), 'Bearer cove-secret');
+  assert.equal(first.signal, undefined, 'catering has no short client deadline that could report failure after the portal saved it');
+  assert.equal(JSON.parse(first.body).ip, '203.0.113.5');
+  assert.equal(JSON.parse(first.body).location, 'yukon');
+  const res2 = await w.fetch(new Request('https://catfishcove.co/api/catering', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.6' },
+    body: JSON.stringify({ name: 'Sam', phone: '4055550102', email: 'sam@example.com', event_date: '2027-02-11', event_time: '12:00', guests: '20', service: 'pickup', location: 'yukon', notes: '', elapsed: 5000 }),
+  }), env, { waitUntil() {} });
+  assert.equal(res2.status, 200, 'explicit Yukon location succeeds');
+  assert.equal(JSON.parse(calls.filter(c => c.url.endsWith('/catering'))[1].body).location, 'yukon');
+}
+{
+  const { env } = envFor();
+  const calls = mock((rec) => {
+    if (rec.url.startsWith('https://portal.example/api/forms/catfishcove?module=reservations')) return new Response(JSON.stringify({ module: 'reservations', config: { rules: { pacing: { on: true, mode: 'guests', max: 20, slot: 60 } } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (rec.url === 'https://portal.example/api/site-events/v1/resv-slots?date=2027-03-02') return new Response(JSON.stringify({ used: { '18:00': { n: 1, g: 4 } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (rec.url.includes('/resv-slots')) return new Response('{}', { status: 400, headers: { 'content-type': 'application/json' } });
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  });
+  const w = await freshWorker();
+  const plain = await w.fetch(new Request('https://catfishcove.co/api/resv-slots?date=2027-03-02'), env, { waitUntil() {} });
+  assert.equal(plain.status, 200);
+  const plainBody = await plain.json();
+  assert.deepEqual(plainBody, { used: { '18:00': { n: 1, g: 4 } } });
+  const wild = await w.fetch(new Request('https://catfishcove.co/api/resv-slots?date=2027-03-02&loc=*'), env, { waitUntil() {} });
+  assert.equal(wild.status, 200);
+  assert.deepEqual(await wild.json(), plainBody, 'wildcard location returns the same counts as no location');
+  const slots = calls.filter(c => c.url.startsWith('https://portal.example/api/site-events/v1/resv-slots'));
+  assert.equal(slots.length, 2, 'both reads reached the site-events API');
+  assert.ok(slots.every(c => c.url === 'https://portal.example/api/site-events/v1/resv-slots?date=2027-03-02'), 'wildcard is omitted from the capacity request: ' + slots.map(c => c.url).join(', '));
+  assert.equal(slots[0].headers.get('authorization'), 'Bearer cove-secret');
+}
+// Non-object JSON bodies: hit still answers 204, catering is rejected with 400 and no portal write.
+{
+  const { env } = envFor();
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://catfishcove.co/api/hit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].body).path, '/');
+  const c = await w.fetch(new Request('https://catfishcove.co/api/catering', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil() {} });
+  assert.equal(c.status, 400);
+  assert.equal(calls.length, 1, 'null catering body never reaches the site-events API');
 }
 
 console.log('cove form submit: all checks pass');
