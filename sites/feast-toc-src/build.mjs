@@ -165,7 +165,8 @@ for (const [w, c] of Object.entries(brands)) {
   // padding and the 760px layout all close up to the top edge. Nothing else differs.
   const render = (preview) => base
     .replace('__PVBANNER__', preview ? '<div class="pv" data-pv>Preview only. Not the live site.</div>' : '')
-    .replace(/__PVH__/g, preview ? '28px' : '0px');
+    .replace(/__PVH__/g, preview ? '28px' : '0px')
+    .replace('__INDEXABLE__', preview ? 'false' : 'true');
   const write = (worker, code) => {
     fs.writeFileSync(`dist/${worker}.js`, code);
     fs.writeFileSync(path.join(ROOT, `dist/${worker}.meta.json`), JSON.stringify({
