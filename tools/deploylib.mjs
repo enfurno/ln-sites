@@ -180,18 +180,27 @@ const st=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME
 const live=st.bindings.map(b=>b.type+':'+b.name), miss=REQ.filter(r=>!live.includes(r.type+':'+r.name)&&!ALLOW.includes(r.type+':'+r.name));
 if(miss.length) return {ok:false,refused:'live worker is missing required bindings',missing:miss};
 const prev=((await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/deployments'})).result.deployments[0]||{}).versions;
+const sc0=((await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/schedules'})).result.schedules||[]).map(x=>x.cron);
 let worker=${workerJs};
 if(!worker){const c=await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/content/v2'});const raw=typeof c==='string'?c:c.result;const i=raw.indexOf('\\r\\n\\r\\n');const bnd=raw.slice(0,raw.indexOf('\\r\\n'));worker=raw.slice(i+4,raw.lastIndexOf('\\r\\n'+bnd))}
 const add=REQ.filter(r=>ALLOW.includes(r.type+':'+r.name)&&!live.includes(r.type+':'+r.name)).map(r=>({type:r.type,name:r.name}));
 const bindings=st.bindings.filter(b=>b.type!=='secret_text').map(b=>b.type==='d1'?{type:'d1',name:b.name,id:b.id||b.database_id}:b.type==='assets'?{type:'assets',name:b.name}:b).concat(add);
 const meta={main_module:'worker.js',compatibility_date:st.compatibility_date,keep_bindings:['secret_text'],assets:{jwt:${jwtJs},config:CFG},bindings,observability:{enabled:true,head_sampling_rate:1,logs:{enabled:true,head_sampling_rate:1,persist:true,invocation_logs:true}}};
-if(Array.isArray(st.compatibility_flags)&&st.compatibility_flags.length) meta.compatibility_flags=st.compatibility_flags;
 const b='----F'+Date.now();const body=['--'+b,'Content-Disposition: form-data; name="metadata"','Content-Type: application/json','',JSON.stringify(meta),'--'+b,'Content-Disposition: form-data; name="worker.js"; filename="worker.js"','Content-Type: application/javascript+module','',worker,'--'+b+'--',''].join('\\r\\n');
 const up=await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME,body,contentType:'multipart/form-data; boundary='+b,rawBody:true});
-await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME+'/schedules',body:CRONS.map(cron=>({cron}))});
-const st2=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/settings'})).result, live2=st2.bindings.map(b=>b.type+':'+b.name), miss2=REQ.filter(r=>!live2.includes(r.type+':'+r.name));
-const sc=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/schedules'})).result.schedules.map(x=>x.cron), cm=CRONS.filter(c=>!sc.includes(c)), cx=sc.filter(c=>!CRONS.includes(c));
-if(miss2.length||cm.length||cx.length){ if(prev){ await cloudflare.request({method:'POST',path:A+'/workers/scripts/'+NAME+'/deployments',body:{strategy:'percentage',versions:prev}}); return {ok:false,rolledBack:prev,missing:miss2,missingCrons:cm,extraCrons:cx}; } return {ok:false,missing:miss2,missingCrons:cm,extraCrons:cx,rollback:'no previous version'}; }
+const vkey=v=>(v||[]).map(x=>String(x&&x.version_id||x)).sort();
+const restore=async()=>{const out={version:null,schedules:null,versionOk:false,schedulesOk:false,errors:[]};
+ try{ if(prev){ await cloudflare.request({method:'POST',path:A+'/workers/scripts/'+NAME+'/deployments',body:{strategy:'percentage',versions:prev}}); } const d=((await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/deployments'})).result.deployments[0]||{}).versions||[]; out.version=d; out.versionOk=JSON.stringify(vkey(d))===JSON.stringify(vkey(prev)); }catch(e){ out.errors.push('version: '+String(e&&e.message||e).slice(0,160)); }
+ try{ await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME+'/schedules',body:sc0.map(cron=>({cron}))}); const sc=((await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/schedules'})).result.schedules||[]).map(x=>x.cron); out.schedules=sc; out.schedulesOk=JSON.stringify(sc.slice().sort())===JSON.stringify(sc0.slice().sort()); }catch(e){ out.errors.push('schedules: '+String(e&&e.message||e).slice(0,160)); }
+ return out;};
+let failure=null;
+try{
+ await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME+'/schedules',body:CRONS.map(cron=>({cron}))});
+ const st2=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/settings'})).result, live2=st2.bindings.map(x=>x.type+':'+x.name), miss2=REQ.filter(r=>!live2.includes(r.type+':'+r.name));
+ const sc=((await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/schedules'})).result.schedules||[]).map(x=>x.cron), cm=CRONS.filter(c=>!sc.includes(c)), cx=sc.filter(c=>!CRONS.includes(c));
+ if(miss2.length||cm.length||cx.length) failure={missing:miss2,missingCrons:cm,extraCrons:cx};
+}catch(e){ failure={error:String(e&&e.message||e).slice(0,300)}; }
+if(failure){ const restored=await restore(); return {ok:false,rolledBack:prev?prev:'no previous version',restored,...failure}; }
 return {ok:up.success,prev,run_worker_first:CFG.run_worker_first,next:'node tools/smoke.mjs '+${JSON.stringify(s.key)}}; }`;
 }
 
