@@ -320,4 +320,44 @@ const contact = {
   assert.equal(calls.length, 0);
 }
 
+// Visit beacon goes to the Mother Sauce site-events API over HTTPS with the site secret, never env.PORTAL.
+{
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const req = new Request('https://loadednacho.com/api/hit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': 'test-agent' },
+    body: JSON.stringify({ p: '/pricing?x=1', r: 'https://google.com/', q: '?utm_source=fb', t: 1 }),
+  });
+  const res = await worker.fetch(req, envFor(), { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://portal.example/api/site-events/v1/hit');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].headers.get('authorization'), 'Bearer ln-secret');
+  assert.equal(calls[0].headers.get('content-type'), 'application/json');
+  const hit = JSON.parse(calls[0].body);
+  assert.deepEqual(Object.keys(hit).sort(), ['city', 'country', 'host', 'path', 'q', 'ref', 't', 'ua']);
+  assert.equal(hit.host, 'loadednacho.com');
+  assert.equal(hit.path, '/pricing?x=1');
+  assert.equal(hit.ref, 'https://google.com/');
+  assert.equal(hit.q, '?utm_source=fb');
+  assert.equal(hit.t, 1);
+  assert.equal(hit.ua, 'test-agent');
+}
+
+// A failed beacon fetch never breaks the 204 and a GET is refused without calling the portal.
+{
+  const calls = mock(() => { throw new Error('network down'); });
+  const tasks = [];
+  const res = await worker.fetch(new Request('https://loadednacho.com/api/hit', { method: 'POST', body: '{}' }), envFor(), { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  assert.equal(calls.length, 1);
+  const g = await worker.fetch(new Request('https://loadednacho.com/api/hit'), envFor(), { waitUntil() {} });
+  assert.equal(g.status, 405);
+  assert.equal(calls.length, 1);
+}
+
 console.log('loadednacho submit client: all checks pass');

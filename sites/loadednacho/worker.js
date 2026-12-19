@@ -75,42 +75,16 @@ async function msInject(req,res,env,ctx){
 }
 // ===== end Mother Sauce injection =====
 // ===== LN form guard v1 (DRAFT, Oct 26 2026) — inlined into each site worker by build.mjs =====
-// 1) Duplicate filter: same site (brand) + same form (table) + same normalized email OR phone + identical normalized fields
-//    + within 2 minutes  ->  answer the normal success, save nothing, alert nothing. Anything different gets through.
-// 2) Timing: honeypot ("website" filled) is still dropped. A too-fast submission (< 2.5 s after page load) is SAVED with
-//    spam=1: no email alert, no Mother Sauce alert, no Brevo sync, until someone marks it "Not spam" in Mother Sauce.
-const FG_WINDOW_SEC = 120, FG_MIN_MS = 2500;
-const fgEmail = v => String(v ?? '').trim().toLowerCase();
-const fgPhone = v => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d };
-const fgText = v => String(v ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+// Timing: honeypot ("website" filled) is still dropped. A too-fast submission (< 2.5 s after page load) is
+// SAVED with spam=1: no email alert, no Mother Sauce alert, no Brevo sync, until someone marks it "Not spam"
+// in Mother Sauce. Duplicate detection now lives in the portal form API; the personal D1 lookup is gone.
+const FG_MIN_MS = 2500;
 // 'honeypot' | 'fast' | 'ok'. strictMissing: a missing/zero elapsed counts as fast (Meiji club already treated it that way).
 function fgTiming(d, strictMissing) {
   if (d && d.website) return 'honeypot';
   const e = Number(d && d.elapsed);
   if (Number.isFinite(e) && e > 0) return e < FG_MIN_MS ? 'fast' : 'ok';
   return strictMissing ? 'fast' : 'ok';
-}
-// Same person = same normalized email (both non-empty) OR same normalized phone (both non-empty).
-function fgSamePerson(a, b) {
-  const ea = fgEmail(a.email), eb = fgEmail(b.email), pa = fgPhone(a.phone), pb = fgPhone(b.phone);
-  return !!((ea && ea === eb) || (pa && pa === pb));
-}
-// Every listed field must match after normalization. Phone/email fields use their own normalizers.
-function fgSameFields(a, b, cols) {
-  return cols.every(c => c === 'phone' ? fgPhone(a[c]) === fgPhone(b[c]) : c === 'email' ? fgEmail(a[c]) === fgEmail(b[c]) : fgText(a[c]) === fgText(b[c]));
-}
-// Looks for an identical submission in the last 2 minutes. `row` holds the values exactly as they would be stored.
-// A normal (not spam) submission only matches normal rows, so a person whose first try was flagged "fast" still gets through.
-// Returns the earlier row's id, or null. Never throws (a failed check must not lose a real request).
-async function fgFindDup(env, o) {
-  try {
-    const cols = o.cols, bw = o.brand == null ? 'brand IS NULL' : 'brand=?', args = o.brand == null ? [] : [o.brand];
-    const tw = o.updatedCol ? `max(created_at,COALESCE(${o.updatedCol},''))` : 'created_at';
-    const sql = `SELECT id,COALESCE(spam,0) spam,${[...new Set(['email', 'phone', ...cols])].join(',')} FROM ${o.table} WHERE ${bw} AND ${tw}>datetime('now','-${FG_WINDOW_SEC} seconds') ORDER BY id DESC LIMIT 50`;
-    const rows = (await env.DB.prepare(sql).bind(...args).all()).results || [];
-    const hit = rows.find(r => (o.spam || !r.spam) && fgSamePerson(r, o.row) && fgSameFields(r, o.row, cols));
-    return hit ? hit.id : null;
-  } catch (e) { console.log('fgFindDup', o.table, String(e)); return null }
 }
 // ===== end LN form guard =====
 
@@ -269,7 +243,25 @@ async function brevoLead(env,c){if(!env.BREVO_API_KEY)return;try{const [first,..
  const r=await fetch('https://api.brevo.com/v3/contacts',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
  body:JSON.stringify({email:c.email,updateEnabled:true,listIds:[BREVO_LIST_ID],attributes:{FIRSTNAME:first||'',LASTNAME:rest.join(' '),COMPANY:c.business||'',LEAD_SOURCE:c.source,NEWSLETTER_OPTIN:!!c.optin}}),signal:AbortSignal.timeout(5000)});
  if(!r.ok&&r.status!==204)console.log('brevo lead failed',r.status,(await r.text()).slice(0,300));}catch(e){console.log('brevo lead error',String(e))}}
-const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}__x.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/hit',{method:'POST',body:JSON.stringify({host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''})}).catch(()=>{}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}const u=new URL(req.url);
+// Mother Sauce site-events client (visits over HTTPS, per-site secret, never personal D1).
+function lnPortalUrl(env, path) {
+  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
+}
+function lnPortalSignal(ms) {
+  try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
+}
+// Visit beacon: fire-and-forget, one attempt, 3 s cap, never throws so /api/hit always answers 204.
+async function lnEventsHit(env, payload) {
+  try {
+    await fetch(lnPortalUrl(env, '/api/site-events/v1/hit'), {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+      body: JSON.stringify(payload),
+      signal: lnPortalSignal(3000),
+    });
+  } catch (e) {}
+}
+const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}__x.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}const u=new URL(req.url);
  if(u.hostname==='www.loadednacho.com'){u.hostname='loadednacho.com';u.protocol='https:';return Response.redirect(u.toString(),301);}
  const hn=u.hostname;const pv=hn.endsWith('.workers.dev')||/^preview[.-]|\.preview\./.test(hn)||(hn!=='loadednacho.com'&&hn!=='www.loadednacho.com'&&hn.endsWith('.loadednacho.com')&&hn.includes('preview'));
  if(pv&&u.pathname==='/robots.txt')return new Response('User-agent: *\nDisallow: /\n',{headers:{'content-type':'text/plain'}});
