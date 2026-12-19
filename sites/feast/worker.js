@@ -278,18 +278,6 @@ async function lnEventsSlots(env, date, loc, timeoutMs) {
 }
 /* LN-SUBMIT:END */
 
-// Mother Sauce site-events POST over HTTPS with the per-site secret (no deadline: the portal saves
-// catering before PDF/email, so a short abort could report failure for a stored request).
-function lnPortalUrl(env, path) {
-  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
-}
-async function lnEventsPost(env, action, payload) {
-  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
-    body: JSON.stringify(payload),
-  });
-}
 const LOCS = Array.isArray(CFG.locs) ? CFG.locs : [];
 const __EM = /^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
 const __lnPhoneOk = v => { const s = String(v ?? '').trim(); const d = s.replace(/\D/g, ''); return /^[0-9+()\-.\s]{7,40}$/.test(s) && d.length >= 10 && d.length <= 15 };
