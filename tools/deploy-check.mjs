@@ -10,7 +10,7 @@ import { CFG, site, precheck, absPath, cfRequest, configKeys } from './deploylib
 const BINDINGS = {
   meiji: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:BREVO_API_KEY', 'secret_text:SITE_SUBMIT_SECRET'],
   canrocks: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal'],
-  cove: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'r2_bucket:RESUMES', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:CAREERS_NOTIFY_TO'],
+  cove: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'r2_bucket:RESUMES', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:CAREERS_NOTIFY_TO', 'secret_text:SITE_SUBMIT_SECRET'],
   loadednacho: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:SITE_SUBMIT_SECRET'],
   'cove-staging': ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'r2_bucket:RESUMES', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:CAREERS_NOTIFY_TO'],
 };

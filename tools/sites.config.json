@@ -152,6 +152,10 @@
       {
         "type": "plain_text",
         "name": "CAREERS_NOTIFY_TO"
+      },
+      {
+        "type": "secret_text",
+        "name": "SITE_SUBMIT_SECRET"
       }
     ],
     "crons": [],

@@ -38,10 +38,159 @@ async function fgFindDup(env, o) {
 }
 // ===== end LN form guard =====
 
-async function __rcpt(env,ev,fb){if(env.NOTIFY_TEST_ONLY==='true')return fb.split(',').map(e=>({email:e.trim()}));try{const r=await env.PORTAL.fetch('https://ln-portal/internal/recipients?client=catfishcove&event='+ev);if(r.ok){const j=await r.json();if(j.emails&&j.emails.length)return j.emails.map(e=>({email:e}))}}catch(e){}return fb.split(',').map(e=>({email:e.trim()}))}
+/* LN-SUBMIT:START — generated from shared/ln-submit/client.js, do not edit in place */
+// Shared client for client-site form submissions over the Mother Sauce HTTPS API.
+// Injected into each single-module site worker between the LN-SUBMIT markers by
+// tools/submit-client.mjs; do not copy or edit it in a worker by hand.
+//
+// Contract: POST /api/site-submit/v1/{kind} with Authorization: Bearer <current secret>,
+// Idempotency-Key: UUID and body { site, submitted_at, data }.
+// SITE_SUBMIT_SECRET is JSON text {"current":"<token>","previous":"<token or empty>"};
+// only the current token is sent as Bearer, never the raw JSON text.
+// Retries only network, 429, 503 and broken 200/201 response streams, at most three retries
+// reusing the same key. Malformed JSON and 400, 401, 403 or 409 are never retried.
+// No personal D1 fallback.
+const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
+const LN_SUBMIT_CHECK = 'Please check the form and try again.';
+const LN_SUBMIT_RETRY_DELAYS = [250, 750, 1500];
+
+function lnSubmitKey() {
+  try {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch (e) {}
+  try {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
+}
+
+// Read only the current token out of the JSON Worker secret. Never log or return it.
+function lnSubmitToken(env) {
+  const raw = env && env.SITE_SUBMIT_SECRET;
+  let cfg = raw;
+  if (typeof raw === 'string') {
+    try { cfg = JSON.parse(raw); } catch (e) { return ''; }
+  }
+  if (!cfg || typeof cfg !== 'object') return '';
+  return typeof cfg.current === 'string' ? cfg.current.trim() : '';
+}
+
+function lnSubmitSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function lnSubmitOutcome(status, j) {
+  if (status === 409) return { ok: false, status: 409, error: LN_SUBMIT_ALREADY, code: (j && j.error) || 'already_received' };
+  if (status === 400) return { ok: false, status: 400, error: LN_SUBMIT_CHECK, code: (j && j.error) || 'invalid_submission' };
+  if (status === 401 || status === 403) return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 401 ? 'unauthorized' : 'forbidden' };
+  if ((status === 201 || status === 200) && j && j.ok === true) {
+    return {
+      ok: true,
+      status,
+      id: j.id == null ? null : j.id,
+      duplicate: !!j.duplicate,
+      key: j.key || j.attachment_key || (j.attachment && j.attachment.key) || (j.attachment && j.attachment.id) || null,
+    };
+  }
+  return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || 'temporarily_unavailable' };
+}
+
+async function lnSubmitRequest(env, path, init, opts) {
+  const base = String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '');
+  const url = base + path;
+  const key = (opts && opts.idempotencyKey) || lnSubmitKey();
+  const headers = Object.assign({}, init.headers || {}, {
+    authorization: 'Bearer ' + lnSubmitToken(env),
+    'idempotency-key': key,
+  });
+  const attempts = LN_SUBMIT_RETRY_DELAYS.length + 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      const baseDelay = LN_SUBMIT_RETRY_DELAYS[attempt - 1] || LN_SUBMIT_RETRY_DELAYS[LN_SUBMIT_RETRY_DELAYS.length - 1];
+      await lnSubmitSleep(baseDelay + Math.floor(Math.random() * 100));
+    }
+    let res;
+    try {
+      const signal = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') ? AbortSignal.timeout(8000) : undefined;
+      res = await fetch(url, { method: 'POST', headers, body: init.body, signal });
+    } catch (e) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+    }
+    const status = res.status;
+    if (status === 429 || status === 503) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 429 ? 'rate_limited' : 'temporarily_unavailable' };
+    }
+    let text;
+    try {
+      text = await res.text();
+    } catch (e) {
+      // A committed write can lose its response stream after headers; replay safely with the same key.
+      if (status === 200 || status === 201) {
+        if (attempt + 1 < attempts) continue;
+        return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+      }
+      return lnSubmitOutcome(status, null);
+    }
+    let j = null;
+    if (text) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    return lnSubmitOutcome(status, j);
+  }
+  return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+}
+
+async function lnSubmit(env, site, kind, data, opts) {
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/' + encodeURIComponent(kind), {
+    headers: { 'content-type': 'application/json' },
+    body,
+  }, opts);
+}
+
+// Raw file bytes, exact MIME type and the encoded filename; never multipart form data.
+async function lnSubmitAttachment(env, file, opts) {
+  let bytes;
+  if (file && typeof file.arrayBuffer === 'function') bytes = await file.arrayBuffer();
+  else if (file instanceof ArrayBuffer || ArrayBuffer.isView(file)) bytes = file;
+  else bytes = new Uint8Array(0);
+  const filename = (opts && opts.filename) || (file && file.name) || 'file';
+  const mime = (opts && opts.contentType) || (file && file.type) || 'application/octet-stream';
+  return lnSubmitRequest(env, '/api/site-submit/v1/application-attachment', {
+    headers: {
+      'content-type': mime,
+      'x-file-name': encodeURIComponent(String(filename)),
+    },
+    body: bytes,
+  }, opts);
+}
+
+// Future reservation manage updates need the visitor IP as a header, never in data.
+async function lnSubmitReservationUpdate(env, site, data, opts) {
+  const headers = { 'content-type': 'application/json' };
+  const visitorIp = opts && (opts.visitorIp || opts.ip);
+  if (visitorIp) headers['x-visitor-ip'] = String(visitorIp);
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
+}
+/* LN-SUBMIT:END */
+
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
 const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
+const lnRealDate=s=>{const v=String(s??'');if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const t=Date.parse(v+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===v};
+const lnElapsed=d=>{const n=Number(d&&d.elapsed);return Number.isFinite(n)&&n>0?Math.min(n,3600000):0};
+const LN_PHONE=/^[0-9+()\-.\s]{7,40}$/;
+const lnPhoneOk=p=>{const s=String(p??'').trim(),d=s.replace(/\D/g,'');return LN_PHONE.test(s)&&d.length>=10&&d.length<=15};
 // Yukon hours come live from Mother Sauce (/api/hours, 60s cache); the constants below are
 // only the fallback if that feed is unreachable. Slots every 30 min, from open to 1h before close.
 // Keep in sync with public/assets/app.js reserveTimes().
@@ -262,44 +411,7 @@ if(L){try{var j=JSON.parse(L.textContent),a=attrs(L),l=lnbrPick(d,a.loc);if(l&&l
 async function lnBridgeHtml(r,env){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridge(env,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
 const PARTY=new Set([...Array.from({length:20},(_,i)=>String(i+1)),'21+']);
 const todayCT=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date());
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-
-// EMAIL NOTIFICATION: DISABLED. Sends only if env.RESERVE_EMAIL_ENABLED === 'true' AND env.BREVO_API_KEY is set.
-// Neither is configured on catfishcove-preview, so this never runs. Recipient/sender come from env vars.
-async function notify(env,r){
- if(env.RESERVE_EMAIL_ENABLED!=='true'||!env.BREVO_API_KEY)return 'disabled';
- // MS recipients (owner/admins + anyone ticked for "New reservation request"), plus the restaurant inbox always.
- const fb=env.RESERVE_NOTIFY_TO||'catfishcoveyukon@gmail.com';
- const seen=new Set(),to=[...await __rcpt(env,'reservation',fb),...fb.split(',').map(e=>({email:e.trim()}))].filter(x=>x.email&&!seen.has(x.email.toLowerCase())&&seen.add(x.email.toLowerCase()));
- const when=new Date(r.date+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'}),[hh,mm]=r.time.split(':'),t12=((+hh%12)||12)+':'+mm+(+hh<12?' AM':' PM');
- const html=lnResvEmail(r,when,t12);
- const res=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
-  body:JSON.stringify({sender:{name:'Catfish Cove Reservations',email:env.RESERVE_FROM||'reservations@catfishcove.co'},to,replyTo:r.email?{email:r.email,name:r.name}:undefined,subject:`New reservation request: ${r.name}, party of ${r.party}, ${when} ${t12}`,htmlContent:html,tags:['cove-reservation']})});
- return res.ok?'sent '+(await res.text()).slice(0,120):'error '+res.status+' '+(await res.text()).slice(0,300);
-}
-
-// v61 (t668u): reservation alert email. Light layout, Mother Sauce header, ONE "Manage reservation" deep link (no confirm/decline buttons).
-// Deep link /?client=catfishcove&reservation=<id> opens that card; signed-out users go through /login?next=... and land on it.
-function lnResvEmail(r,when,t12){const ms='https://mothersauce.app',link=ms+'/?client=catfishcove&reservation='+encodeURIComponent(r.id||''),row=(k,v)=>`<tr><td style="padding:6px 0;color:#6b5a4c;font-size:14px;width:96px;vertical-align:top">${k}</td><td style="padding:6px 0;color:#1f1a16;font-size:15px">${v}</td></tr>`;
- return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>New reservation request</title></head><body style="margin:0;padding:0;background:#f4efe9;-webkit-text-size-adjust:100%"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4efe9"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #eadfd3;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-<tr><td style="padding:18px 24px;border-bottom:1px solid #f0e6dc"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="vertical-align:middle;padding-right:10px"><img src="${ms}/a/mark-2x.png" width="36" height="36" alt="Loaded Nacho Mother Sauce logo" style="display:block;border:0;width:36px;height:36px"></td><td style="vertical-align:middle;font-size:17px;line-height:1.15;color:#1f1a16">Loaded <b>Nacho</b><br><span style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#c4571b;font-weight:700">Mother Sauce</span></td></tr></table></td></tr>
-<tr><td style="padding:22px 24px 6px"><div style="font-size:13px;color:#6b5a4c;text-transform:uppercase;letter-spacing:.06em;font-weight:700">Catfish Cove · New reservation request</div><h1 style="margin:6px 0 4px;font-size:22px;line-height:1.25;color:#1f1a16">${esc(r.name)}, party of ${esc(r.party)}</h1><div style="font-size:17px;color:#1f1a16;font-weight:700">${esc(when)} at ${esc(t12)}</div></td></tr>
-<tr><td style="padding:10px 24px 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row('Phone',`<a href="tel:${esc(r.phone)}" style="color:#c4571b">${esc(r.phone)}</a>`)}${r.email?row('Email',`<a href="mailto:${esc(r.email)}" style="color:#c4571b">${esc(r.email)}</a>`):''}${r.notes?row('Notes',esc(r.notes)):''}</table>${r.grat?`<div style="margin:12px 0 0;padding:10px 12px;border-radius:8px;background:#fff4e8;border:1px solid #f6d3ad;font-size:14px;color:#5a3412">A ${esc(r.grat.pct)}% gratuity applies: parties of ${esc(r.grat.min)} or more. The guest saw this notice when booking.</div>`:''}</td></tr>
-<tr><td style="padding:20px 24px 8px"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center" style="border-radius:10px;background:#f7892b"><a href="${link}" style="display:block;padding:14px 18px;font-size:16px;font-weight:700;color:#1a0f08;text-decoration:none;border-radius:10px">Manage reservation</a></td></tr></table></td></tr>
-<tr><td style="padding:8px 24px 22px;font-size:13px;line-height:1.5;color:#6b5a4c">Request #${esc(r.id)}. ${r.email?'Reply to this email to answer the guest directly.':'No guest email given; please call or text to confirm.'}</td></tr>
-</table><div style="font-size:12px;color:#8a7a6c;padding:14px 8px;font-family:Arial,sans-serif">Sent by Mother Sauce for Catfish Cove.</div></td></tr></table></body></html>`}
-// CAREERS EMAIL: DISABLED. Sends only if env.CAREERS_EMAIL_ENABLED === 'true' AND env.BREVO_API_KEY is set.
 const POSITIONS=new Set(['Server','Cook','Host','Busser','Dishwasher','Manager','Other']),DAYS=new Set(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']),SHIFTS=new Set(['Lunch','Dinner','Weekends','Open (any)']);
-async function notifyCareers(env,a){
- if(env.CAREERS_EMAIL_ENABLED!=='true'||!env.BREVO_API_KEY)return 'disabled';
- const to=await __rcpt(env,'application',env.CAREERS_NOTIFY_TO||'careers@catfishcove.co');
- const html=`<h2>New job application: ${esc(a.position)}</h2><p><b>${esc(a.name)}</b> &middot; ${esc(a.phone)}${a.email?' &middot; '+esc(a.email):''}</p><p>Availability: ${esc(a.availability||'-')}<br>Start: ${esc(a.start||'-')}</p>${a.experience?'<p>Experience: '+esc(a.experience)+'</p>':''}${a.notes?'<p>Notes: '+esc(a.notes)+'</p>':''}<p>Application #${a.id}.</p>`;
- const res=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
-  body:JSON.stringify({sender:{name:'Catfish Cove Careers',email:env.CAREERS_FROM||'careers@catfishcove.co'},to,replyTo:a.email?{email:a.email,name:a.name}:undefined,subject:`Job application: ${a.position} (${a.name})`,htmlContent:html})});
- return res.ok?'sent '+(await res.text()).slice(0,120):'error '+res.status+' '+(await res.text()).slice(0,300);
-}
-
 // RESUMES: private R2 bucket ln-cove-resumes (no public access). Only ln-portal serves files, behind Access.
 const RESUME_MAX=5*1024*1024,RT={'.pdf':'application/pdf','.doc':'application/msword','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
 async function checkResume(f){
@@ -342,57 +454,61 @@ const __lnInner ={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/
    let fd;try{fd=await req.formData();d=JSON.parse(fd.get('data')||'{}')}catch{return J({ok:false,error:'Bad request'},400)}
    const f=fd.get('resume');if(f&&typeof f!=='string'&&f.size>0)file=f;
   }else{try{d=await req.json()}catch{return J({ok:false,error:'Bad request'},400)}}
-  const __tm=fgTiming(d,false);if(__tm==='honeypot')return J({ok:true});const __spam=__tm==='fast'?1:0;// v35: fast = saved + flagged, not dropped
-  const ip=req.headers.get('cf-connecting-ip')||'',ua=clean(req.headers.get('user-agent')||'',300);
+  if(!d||typeof d!=='object'||Array.isArray(d))return J({ok:false,error:'Bad request'},400);
+  if(fgTiming(d,false)==='honeypot')return J({ok:true});
+  const elapsed=lnElapsed(d);
   if(u.pathname==='/api/subscribe'){
    const email=clean(d.email,200).toLowerCase();
    if(!EM.test(email))return J({ok:false,error:'Please enter a valid email.'},400);
-   await env.DB.prepare("INSERT INTO cove_signups (brand,name,email,phone,source,ip,user_agent,spam) VALUES ('catfishcove',?,?,?,?,?,?,?) ON CONFLICT(brand,email) DO UPDATE SET spam=0 WHERE cove_signups.spam=1 AND excluded.spam=0").bind(clean(d.name,120),email,clean(d.phone,40),'club-cove',ip,ua,__spam).run();
+   const r=await lnSubmit(env,'catfishcove','cove-signup',{name:clean(d.name,120),email,phone:clean(d.phone,40),website:'',elapsed});
+   if(!r.ok)return J({ok:false,error:r.error},r.status||503);
    return J({ok:true});}
   if(u.pathname==='/api/apply'){
    const arr=(v,S)=>Array.isArray(v)?[...new Set(v.filter(x=>S.has(x)))]:[];
-   const a={name:clean(d.name,120),phone:clean(d.phone,40),email:clean(d.email,200).toLowerCase(),position:clean(d.position,20),job_id:null,job_title:null,start:clean(d.start,10),experience:clean(d.experience,2000),notes:clean(d.notes,1000)};
+   const a={name:clean(d.name,120),phone:clean(d.phone,40),email:clean(d.email,200).toLowerCase(),position:clean(d.position,20),job_id:null,job_title:null,start:typeof d.start==='string'?d.start.trim():'',experience:clean(d.experience,2000),notes:clean(d.notes,1000)};
    const days=arr(d.days,DAYS),shifts=arr(d.shifts,SHIFTS);a.availability=[days.join(', '),shifts.join(', ')].filter(Boolean).join(' | ');
    if(!a.name)return J({ok:false,error:'Please enter your name.'},400);
-   if(a.phone.replace(/\D/g,'').length<10)return J({ok:false,error:'Please enter a phone number we can call or text.'},400);
+   if(!lnPhoneOk(a.phone))return J({ok:false,error:'Please enter a phone number we can call or text.'},400);
    if(a.email&&!EM.test(a.email))return J({ok:false,error:"That email doesn't look right (or leave it blank)."},400);
    const jid=String(d.job_id==null?'':d.job_id).trim();
    if(jid){if(!/^\d{1,10}$/.test(jid))return J({ok:false,error:'Please choose a position.'},400);
     const jc=await env.PORTAL.fetch('https://ln-portal/internal/jobcheck',{method:'POST',body:JSON.stringify({client:'catfishcove',job_id:+jid,location:d.location||null})});
     const jj=await jc.json().catch(()=>({ok:false,error:'Please try again in a minute.'}));if(!jj.ok)return J({ok:false,error:jj.error||'Please try again.'},jc.status===200?400:jc.status);
-    a.position=clean(jj.title,80);a.job_id=jj.job_id;a.job_title=a.position}
-   else if(a.position==='Other'){const t=clean(d.position_other,60).replace(/[<>"`\\{}\[\]]/g,'').replace(/\s+/g,' ').trim();
+    a.position=clean(jj.title,80);a.job_id=jj.job_id;a.job_title=a.position;
+   } else if(a.position==='Other'){const t=clean(d.position_other,60).replace(/[<>"`\\{}\[\]]/g,'').replace(/\s+/g,' ').trim();
     if(t.length<2)return J({ok:false,error:"Please type the position you're applying for."},400);
-    a.position='Other: '+t;a.job_title=t}
-   else if(!POSITIONS.has(a.position))return J({ok:false,error:'Please choose a position.'},400);
+    a.position='Other: '+t;a.job_title=t;
+   } else if(!POSITIONS.has(a.position))return J({ok:false,error:'Please choose a position.'},400);
    if(!days.length&&!shifts.length)return J({ok:false,error:'Please check at least one day or shift you can work.'},400);
-   if(a.start&&(!/^\d{4}-\d{2}-\d{2}$/.test(a.start)||a.start<todayCT()))return J({ok:false,error:'Please pick today or a future start date (or leave it blank).'},400);
+   if(a.start&&(!lnRealDate(a.start)||a.start<todayCT()))return J({ok:false,error:'Please pick today or a future start date (or leave it blank).'},400);
    if(d.consent!==true)return J({ok:false,error:'Please check the box at the bottom to confirm.'},400);
    let res=null;if(file){res=await checkResume(file);if(res.error)return J({ok:false,error:res.error},400)}
-   if(await fgFindDup(env,{table:'cove_applications',brand:'catfishcove',spam:__spam,row:{...a,start_date:a.start,resume_name:res?res.name:null,resume_size:res?res.size:null},cols:['name','phone','email','position','availability','start_date','experience','notes','resume_name','resume_size']}))return J({ok:true});
-   const rc=await env.DB.prepare("SELECT COUNT(*) n FROM cove_applications WHERE ip=? AND created_at > datetime('now','-10 minutes')").bind(ip).first();
-   if(rc&&rc.n>=3)return J({ok:false,error:'Too many applications. Please call (405) 265-3331.'},429);
-   let rk=null;if(res){rk='catfishcove/'+todayCT().slice(0,7)+'/'+crypto.randomUUID()+res.ext;
-    await env.RESUMES.put(rk,res.buf,{httpMetadata:{contentType:res.type},customMetadata:{brand:'catfishcove'}})}
-   const ins=await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,resume_key,resume_name,resume_type,resume_size,spam,job_id,job_title) VALUES ('catfishcove','new',?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)").bind(a.name,a.phone,a.email,a.position,a.availability,a.start,a.experience,a.notes,ip,ua,rk,res?res.name:null,res?res.type:null,res?res.size:null,__spam,a.job_id,a.job_title).run();
-   a.id=ins.meta&&ins.meta.last_row_id;if(!__spam){ctx.waitUntil(notifyCareers(env,a).then(x=>console.log('notifyCareers',x)).catch(e=>console.log('notifyCareers err',String(e))));lnAppSubmitted(env,ctx,a.id);}
+   let attachmentKey='';
+   if(res){
+    const att=await lnSubmitAttachment(env,res.buf,{filename:res.name,contentType:res.type});
+    if(!att.ok)return J({ok:false,error:att.error},att.status||503);
+    attachmentKey=att.key||'';
+    if(!attachmentKey)return J({ok:false,error:'We couldn’t send your form right now. Your information has not been submitted. Please try again.'},503);
+   }
+   const data={name:a.name,phone:a.phone,email:a.email,position:a.position,availability:a.availability,start_date:a.start,experience:a.experience,notes:a.notes,consent:true,website:'',elapsed};
+   const pyLoc=clean(d.location,64);if(pyLoc)data.location=pyLoc;
+   if(a.job_id!=null){data.job_id=a.job_id;data.job_title=a.job_title||a.position}
+   else if(a.job_title)data.job_title=a.job_title;
+   if(res){data.attachment_key=attachmentKey;data.resume_name=res.name;data.resume_type=res.type;data.resume_size=res.size}
+   const r=await lnSubmit(env,'catfishcove','application',data);
+   if(!r.ok)return J({ok:false,error:r.error},r.status||503);
    return J({ok:true});}
-  // reservation
-  const r={name:clean(d.name,120),phone:clean(d.phone,40),email:clean(d.email,200).toLowerCase(),date:clean(d.date,10),time:clean(d.time,5),party:clean(String(d.party??''),3),notes:clean(d.notes,1000)};
+  const r={name:clean(d.name,120),phone:clean(d.phone,40),email:clean(d.email,200).toLowerCase(),date:typeof d.date==='string'?d.date.trim():'',time:typeof d.time==='string'?d.time.trim():'',party:clean(String(d.party??''),3),notes:clean(d.notes,1000)};
   if(!r.name)return J({ok:false,error:'Please enter your name.'},400);
-  if(r.phone.replace(/\D/g,'').length<10)return J({ok:false,error:'Please enter a phone number we can call or text.'},400);
+  if(!lnPhoneOk(r.phone))return J({ok:false,error:'Please enter a phone number we can call or text.'},400);
   if(r.email&&!EM.test(r.email))return J({ok:false,error:"That email doesn't look right (or leave it blank)."},400);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||r.date<todayCT())return J({ok:false,error:'Please pick today or a future date.'},400);
+  if(!lnRealDate(r.date)||r.date<todayCT())return J({ok:false,error:'Please pick today or a future date.'},400);
   if(!(await liveTimesFor(env,r.date)).includes(r.time))return J({ok:false,error:'Please choose a time from the list for that day.'},400);
   if(!PARTY.has(r.party))return J({ok:false,error:'Please choose your party size.'},400);
-  {const __rr=await lnResvEnforce(env,r,'');if(__rr.err)return J({ok:false,error:__rr.err,code:__rr.code},__rr.code==='full'?409:400);if(__rr.note){r.grat=__rr.grat;r.notes=(r.notes?r.notes+' | ':'')+__rr.note}} // v61 booking rules
-  if(await fgFindDup(env,{table:'cove_reservations',brand:'catfishcove',spam:__spam,row:{...r,res_date:r.date,res_time:r.time,party_size:r.party},cols:['name','phone','email','res_date','res_time','party_size','notes']}))return J({ok:true});
-  const recent=await env.DB.prepare("SELECT COUNT(*) n FROM cove_reservations WHERE ip=? AND created_at > datetime('now','-10 minutes')").bind(ip).first();
-  if(recent&&recent.n>=5)return J({ok:false,error:'Too many requests. Please call (405) 265-3331.'},429);
-  const ins=await env.DB.prepare("INSERT INTO cove_reservations (brand,status,name,phone,email,res_date,res_time,party_size,notes,ip,user_agent,spam) VALUES ('catfishcove','new',?,?,?,?,?,?,?,?,?,?)").bind(r.name,r.phone,r.email,r.date,r.time,r.party,r.notes,ip,ua,__spam).run();
-  r.id=ins.meta&&ins.meta.last_row_id;
-  if(!__spam&&r.id&&r.email)ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/reservation-booked',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client:'catfishcove',id:r.id})}).then(x=>console.log('reservation-booked',x.status)).catch(e=>console.log('reservation-booked',String(e))));
-  if(!__spam)ctx.waitUntil(notify(env,r).then(x=>console.log('notifyReserve',x)).catch(e=>console.log('notifyReserve err',String(e))));
+  const data={name:r.name,phone:r.phone,email:r.email,res_date:r.date,res_time:r.time,party_size:r.party,notes:r.notes,website:'',elapsed};
+  const pyLoc=clean(d.location,64);if(pyLoc&&pyLoc!=='*')data.location=pyLoc;
+  const out=await lnSubmit(env,'catfishcove','reservation',data);
+  if(!out.ok)return J({ok:false,error:out.error},out.status||503);
   return J({ok:true});}
  const ar=await env.ASSETS.fetch(req);const rr=new Response(ar.body,ar);if(new URL(req.url).hostname!=='catfishcove.co')rr.headers.set('X-Robots-Tag','noindex, nofollow');return rr;}};
 ;const LN_CFG={"biz": "catfishcove", "base": "https://catfishcove.co", "phone": "(405) 265-3331", "locs": ["*"], "pages": {"/careers": "applications", "/reserve": "reservations"}, "api": {"/api/apply": "applications", "/api/reserve": "reservations", "/api/catering": "catering", "/api/subscribe": "loyalty", "/api/club": "loyalty"}, "newApi": ["/api/catering"]};
@@ -430,12 +546,6 @@ function lnStrip(res, m) {
 // ---- new form APIs (no email sends anywhere) ----
 const __POS = ['Server', 'Cook', 'Host', 'Busser', 'Dishwasher', 'Manager', 'Other'], __DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], __SH = ['Lunch', 'Dinner', 'Weekends', 'Open (any)'];
 const __S = (v, n) => String(v ?? '').trim().slice(0, n);
-function lnAppSubmitted(env, ctx, id) {
-  if (!id || !env.PORTAL) return;
-  ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/application-submitted', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id }) })
-    .then(r => { if (!r.ok) console.log('application-submitted', r.status); })
-    .catch(e => console.log('application-submitted', String(e))));
-}
 async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
@@ -444,26 +554,6 @@ async function lnNewApi(req, env, k, ctx) {
   const name = __S(b.name, 120), phone = __S(b.phone, 40), email = __S(b.email, 200), loc = LN_CFG.locs.includes(b.location) ? b.location : LN_CFG.locs[0];
   if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
   const ip = req.headers.get('cf-connecting-ip') || '', ua = __S(req.headers.get('user-agent'), 300);
-  if (k === 'applications') {
-    const pos = __POS.includes(b.position) ? b.position : null; if (!pos || !b.consent) return __LNJ({ ok: false, error: 'Pick a position and check the box.' }, 400);
-    const days = (Array.isArray(b.days) ? b.days : []).filter(d => __DAYS.includes(d)), sh = (Array.isArray(b.shifts) ? b.shifts : []).filter(d => __SH.includes(d));
-    const __row = { name, phone, email, position: pos, availability: [days.join(', '), sh.join(', ')].filter(Boolean).join(' | '), start_date: __S(b.start, 10), experience: __S(b.experience, 2000), notes: __S(b.notes, 1000), location: loc };
-    const __dup = await fgFindDup(env, { table: 'cove_applications', brand: LN_CFG.biz, spam: __spam, row: __row, cols: ['name', 'phone', 'email', 'position', 'availability', 'start_date', 'experience', 'notes', 'location'] }); if (__dup) return __LNJ({ ok: true, id: __dup });
-    const r = await env.DB.prepare("INSERT INTO cove_applications (brand,status,name,phone,email,position,availability,start_date,experience,notes,consent,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,1,?,?,?,?) RETURNING id")
-      .bind(LN_CFG.biz, name, phone, email, pos, __row.availability, __row.start_date, __row.experience, __row.notes, ip, ua, loc, __spam).first();
-    if (!__spam) lnAppSubmitted(env, ctx, r && r.id);
-    return __LNJ({ ok: true, id: r && r.id });
-  }
-  if (k === 'reservations') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.time || '')) return __LNJ({ ok: false, error: 'Pick a date and time.' }, 400);
-    if (!(await liveTimesFor(env, b.date)).includes(b.time)) return __LNJ({ ok: false, error: 'Please choose a time from the list for that day.' }, 400);
-    const __row = { name, phone, email, res_date: b.date, res_time: b.time, party_size: __S(b.party, 4), notes: __S([b.occasion, b.notes].filter(Boolean).join(' | '), 1000), location: loc };
-    const __dup = await fgFindDup(env, { table: 'cove_reservations', brand: LN_CFG.biz, spam: __spam, row: __row, cols: ['name', 'phone', 'email', 'res_date', 'res_time', 'party_size', 'notes', 'location'] }); if (__dup) return __LNJ({ ok: true, id: __dup });
-    const r = await env.DB.prepare("INSERT INTO cove_reservations (brand,status,name,phone,email,res_date,res_time,party_size,notes,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
-      .bind(LN_CFG.biz, name, phone, email, b.date, b.time, __row.party_size, __row.notes, ip, ua, loc, __spam).first();
-    if (r && r.id && email && !__spam) { try { await env.PORTAL.fetch('https://ln-portal/internal/reservation-booked', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: LN_CFG.biz, id: r.id }) }) } catch (e) { console.log('reservation-booked', e && e.message) } }
-    return __LNJ({ ok: true, id: r && r.id });
-  }
   // catering -> Mainframe (same path Meiji uses). CATERING_EMAIL_ENABLED stays false on ln-portal.
   const p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip, spam: !!__spam }) });
   const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice; return __LNJ(j, p.status);
@@ -563,14 +653,6 @@ async function lnResvUsed(env, date, loc) {
   const multi = LN_CFG.locs.length > 1 || LN_CFG.locs[0] !== '*';
   const rows = (await env.DB.prepare("SELECT res_time,party_size FROM cove_reservations WHERE brand=? AND res_date=? AND status<>'declined' AND COALESCE(spam,0)=0" + (multi && loc ? ' AND COALESCE(location,?)=?' : '')).bind(...(multi && loc ? [LN_CFG.biz, date, loc, loc] : [LN_CFG.biz, date])).all()).results || [];
   const u = {}; for (const x of rows) { const t = String(x.res_time || '').slice(0, 5), o = u[t] = u[t] || { n: 0, g: 0 }; o.n++; o.g += Math.max(1, LNR.party(x.party_size)) } return u;
-}
-// -> {err,code} to reject, or {note,grat} (gratuity note to save with the request), or {} when nothing applies.
-async function lnResvEnforce(env, b, loc) {
-  const r = await lnResvRules(env, loc); if (!r) return {};
-  const phone = r.phone || LN_CFG.phone;
-  if (LNR.callAhead(r, b.party)) return { err: LNR.callMsg(r, phone), code: 'call_ahead' };
-  if (LNR.timeOn(r)) { const used = r.pacing && r.pacing.on ? await lnResvUsed(env, b.date, loc) : null; const w = LNR.why(r, b.date, b.time, b.party, LNR.now('America/Chicago'), used); if (w) return { err: LNR.msg(w, r, phone), code: w } }
-  const g = LNR.grat(r, b.party); return g ? { grat: g, note: 'Auto gratuity: ' + g.pct + '% (party of ' + g.min + ' or more)' } : {};
 }
 // GET /api/resv-slots?date=YYYY-MM-DD[&loc=] -> {used:{"HH:MM":{n,g}}} (counts only, no guest data). Used by the form to hide full slots.
 async function lnResvSlotsApi(req, env, ctx) {
