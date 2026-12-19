@@ -49,13 +49,13 @@ const RES_KEYS = ['elapsed', 'email', 'location', 'name', 'notes', 'party_size',
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const json = (o, status = 200) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 
-function mockFetch({ modules, submit } = {}) {
+function mockFetch({ modules, submit, hoursOutage } = {}) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     const rec = { url: String(url), method: init.method || 'GET', headers: new Headers(init.headers || {}), body: init.body, signal: init.signal };
     calls.push(rec);
     if (rec.url.startsWith('https://mothersauce.app/api/public/modules/')) return json(modules ?? { reservations: true });
-    { const m = rec.url.match(/\/api\/hours\/(feastbuffet|tasteofchina)$/); if (m) return json(HOURS[m[1]]); }
+    { const m = rec.url.match(/\/api\/hours\/(feastbuffet|tasteofchina)$/); if (m) return hoursOutage ? json({ error: 'unavailable' }, 503) : json(HOURS[m[1]]); }
     if (rec.url === 'https://portal.example/api/site-events/v1/catering') {
       const body = JSON.parse(rec.body);
       if (!CFG_LOCS_OK || !CFG_LOCS_OK.includes(body.location)) return json({ ok: false, error: 'Pick an open location.' }, 400);
@@ -379,11 +379,12 @@ function cateringFields(html) {
     { slug: 'feastbuffet', locs: ['okc', 'midwest-city'], loc: 'okc', query: '', secret: 'feast-secret', service: 'delivery' },
     { slug: 'feastbuffet', locs: ['okc', 'midwest-city'], loc: 'midwest-city', query: '?loc=midwest-city', secret: 'feast-secret', service: 'pickup' },
     { slug: 'tasteofchina', locs: ['okc'], loc: 'okc', query: '', secret: 'taste-secret', service: 'delivery' },
+    { slug: 'feastbuffet', locs: ['okc', 'midwest-city'], loc: 'midwest-city', query: '?loc=midwest-city', secret: 'feast-secret', service: 'pickup', hoursOutage: true },
   ];
   for (const c of cases) {
     const { env } = envFor(c.slug, c.secret);
     CFG_LOCS_OK = c.locs;
-    const calls = mockFetch({ modules: { reservations: false, catering: true } });
+    const calls = mockFetch({ modules: { reservations: false, catering: true }, hoursOutage: c.hoursOutage });
     const worker = await realWorker(c.slug);
     const tasks = [];
     const host = c.slug === 'feastbuffet' ? 'feastbuffetok.com' : 'tasteofchinaok.com';

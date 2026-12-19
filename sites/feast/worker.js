@@ -357,6 +357,10 @@ function page(url, d) {
   const cLocs = (contact && Array.isArray(contact.locations) ? contact.locations : []);
   const want = url.searchParams.get('loc');
   const loc = locs.find(l => l.slug === want) || locs.find(l => l.status === 'open') || locs[0] || null;
+  // An explicit ?loc=<configured slug> stays the form's location even if hours fail to load.
+  const formLoc = (want && LOCS.includes(want)) ? want : (loc ? loc.slug : (LOCS[0] || ''));
+  const locClosed = !!(loc && loc.status === 'closed');
+  const closedNote = '<p class="mc-on">This location is closed. Please choose another location for your request.</p>';
   const q = (extra) => { const p = new URLSearchParams(); if (themeKey !== CFG.theme) p.set('theme', themeKey); for (const [k, v] of Object.entries(extra)) p.set(k, v); const s = p.toString(); return s ? '/?' + s : '/'; };
   const name = (contact && contact.name) || (hours && hours.client) || CFG.name;
   const locName = loc ? (loc.name || '') : '';
@@ -396,7 +400,7 @@ function page(url, d) {
     // nothing rather than a dead row.
     const on = m.key === 'ordering' ? !!(m.st.on && url)
       : (m.key === 'careers' || m.key === 'reservations' || m.key === 'catering') ? !!m.st.on : false;
-    return { ...m, on, url, form: (m.key === 'reservations' ? resForm(loc ? loc.slug : (LOCS[0] || '')) : m.key === 'catering' ? catForm(loc ? loc.slug : (LOCS[0] || '')) : null),
+    return { ...m, on, url, form: (m.key === 'reservations' ? (locClosed ? closedNote : resForm(formLoc)) : m.key === 'catering' ? (locClosed ? closedNote : catForm(formLoc)) : null),
       soonLabel: m.soon,
       extra: m.key === 'careers' && jobsOn ? `<ul class="jobs">${jobs.jobs.slice(0, 6).map(j => `<li>${esc(j.title || j.name || 'Open role')}</li>`).join('')}</ul>` : '' };
   });
