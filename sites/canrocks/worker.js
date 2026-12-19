@@ -182,15 +182,15 @@ if(L){try{var j=JSON.parse(L.textContent),a=attrs(L),l=lnbrPick(d,a.loc);if(l&&l
 }).catch(function(){})})();`;
 }
 /* LN-BRIDGE:END */
-async function lnBridgeHtml(r,e){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridge(e,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
-const __lnInner ={async fetch(r,e,__x){if(new URL(r.url).pathname==='/api/hit'){if(r.method!=='POST')return new Response(null,{status:405});const __u=new URL(r.url);let d={};try{d=JSON.parse(await r.text())}catch(e){}__x.waitUntil(e.PORTAL.fetch('https://ln-portal/internal/hit',{method:'POST',body:JSON.stringify({host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:r.headers.get('user-agent')||'',country:(r.cf&&r.cf.country)||'',city:(r.cf&&r.cf.city)||''})}).catch(()=>{}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(r.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(r.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await e.PORTAL.fetch('https://ln-portal/api/hours/canrocks')}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});__x.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const __u=new URL(r.url);
-if(__u.pathname==='/api/site'){const d=await lnBridge(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
+async function lnBridgeHtml(r,e){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridgeH(e,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
+const __lnInner ={async fetch(r,e,__x){if(new URL(r.url).pathname==='/api/hit'){if(r.method!=='POST')return new Response(null,{status:405});const __u=new URL(r.url);let d={};try{d=JSON.parse(await r.text())}catch(e){}if(!d||typeof d!=='object'||Array.isArray(d))d={};__x.waitUntil(lnEventsHit(e,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:r.headers.get('user-agent')||'',country:(r.cf&&r.cf.country)||'',city:(r.cf&&r.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(r.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(r.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await lnPortalGet(e,'/api/hours/canrocks',2500)}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});__x.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const __u=new URL(r.url);
+if(__u.pathname==='/api/site'){const d=await lnBridgeH(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
 if(__u.pathname==='/ln-hours.js')return new Response(lnBridgeClient(),{headers:{'content-type':'application/javascript; charset=utf-8','cache-control':'public, max-age=300'}});
 return e.ASSETS.fetch(r)}}
 ;const LN_CFG={"biz": "canrocks", "base": "https://canrocks.loadednacho.com", "phone": "us", "locs": ["norman"], "pages": {"/careers": "applications", "/reservations": "reservations", "/catering": "catering"}, "api": {"/api/apply": "applications", "/api/reserve": "reservations", "/api/catering": "catering"}, "newApi": ["/api/apply", "/api/reserve", "/api/catering"]};
 // ===== LN module gate v1 =====
 // Append this to a site Worker whose own handler is renamed: `export default` -> `const __lnInner =`.
-// Needs bindings: ASSETS, PORTAL (service -> ln-portal). DB (LEADS) is needed only if LN_NEW_API is used.
+// Needs bindings: ASSETS and SITE_SUBMIT_SECRET. Public modules are read over HTTPS from Mother Sauce.
 // Config: const LN_CFG = { biz, base, phone, locs:[slug,...], pages:{'/careers':'applications',...}, api:{'/api/apply':'applications',...}, newApi:['/api/apply',...] };
 // Rules: a module is OFF only when the feed explicitly says false. If the feed is unreachable, everything shows (fallback).
 const __LNJ = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -200,7 +200,7 @@ async function lnMods(env, ctx) {
   const key = new Request('https://ln-gate.cache/modules/' + LN_CFG.biz), c = caches.default;
   try { const hit = await c.match(key); if (hit) { const m = await hit.json(); __lnMem = { t: Date.now(), m }; return m } } catch { }
   try {
-    const r = await Promise.race([env.PORTAL.fetch('https://ln-portal/api/modules/' + LN_CFG.biz), new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]);
+    const r = await lnPortalGet(env, '/api/public/modules/' + LN_CFG.biz, 2500);
     if (!r.ok) return null; const m = await r.json(); __lnMem = { t: Date.now(), m };
     ctx.waitUntil(c.put(key, new Response(JSON.stringify(m), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=30' } })).catch(() => { }));
     return m;
@@ -373,6 +373,60 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
   return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
 }
 /* LN-SUBMIT:END */
+
+// Mother Sauce portal client helpers over HTTPS (site-events + public reads, never the personal PORTAL binding).
+function lnPortalUrl(env, path) {
+  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
+}
+function lnPortalSignal(ms) {
+  try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
+}
+async function lnPortalGet(env, path, timeoutMs) {
+  return fetch(lnPortalUrl(env, path), { headers: { accept: 'application/json' }, signal: lnPortalSignal(timeoutMs || 2500) });
+}
+// Visit beacon: fire-and-forget, one attempt, 3 s cap, never throws so /api/hit always answers 204.
+async function lnEventsHit(env, payload) {
+  try {
+    await fetch(lnPortalUrl(env, '/api/site-events/v1/hit'), {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+      body: JSON.stringify(payload),
+      signal: lnPortalSignal(3000),
+    });
+  } catch (e) {}
+}
+// Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
+// No deadline by default: the portal saves catering before PDF/email, so cutting the request short can
+// report failure for a request that was already stored.
+async function lnEventsPost(env, action, payload, timeoutMs) {
+  const init = {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    body: JSON.stringify(payload),
+  };
+  if (timeoutMs) init.signal = lnPortalSignal(timeoutMs);
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), init);
+}
+// Portal bridge over HTTPS; same payload, memo and fallback as the generated lnBridge block.
+async function lnBridgeH(env, slug) {
+  const k = String(slug || '');
+  if (!k) return null;
+  const hit = LNBR_MEMO.get(k), now = Date.now();
+  if (hit && now - hit.t < LNBR_TTL) return hit.v;
+  let data = null;
+  try {
+    const r = await lnPortalGet(env, '/api/site/' + encodeURIComponent(k), 2500);
+    if (r.ok) { const j = await r.json(); if (j && j.v === 1 && Array.isArray(j.locations)) data = j; }
+  } catch (e) { }
+  if (!data) {
+    try {
+      const r = await lnPortalGet(env, '/api/hours/' + encodeURIComponent(k), 2500);
+      if (r.ok) { const j = await r.json(); if (j && (Array.isArray(j.locations) || Array.isArray(j.hours))) data = lnBridgeAdapt(j, k); }
+    } catch (e) { }
+  }
+  if (data) { LNBR_MEMO.set(k, { t: now, v: data }); return data; }
+  return hit ? hit.v : null;
+}
 async function lnNewApi(req, env, k, ctx) {
   if (req.method !== 'POST') return __LNJ({ ok: false, error: 'Method not allowed' }, 405);
   const t = await req.text(); if (t.length > 12000) return __LNJ({ ok: false, error: 'Too large' }, 413);
@@ -413,16 +467,16 @@ async function lnNewApi(req, env, k, ctx) {
     if (!r.ok) return __LNJ({ ok: false, error: r.error }, r.status || 503);
     return __LNJ({ ok: true });
   }
-  // catering -> Mainframe (same path Meiji uses). CATERING_EMAIL_ENABLED stays false on ln-portal.
+  // catering -> Mother Sauce site-events API (site bound from the credential).
   if (!name || !phone) return __LNJ({ ok: false, error: 'Name and phone are required.' }, 400);
   const loc = LN_CFG.locs.includes(b.location) ? b.location : LN_CFG.locs[0];
   const ip = req.headers.get('cf-connecting-ip') || '';
-  const p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: LN_CFG.biz, name, phone, email: __S(b.email, 200), event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip }) });
+  let p; try { p = await lnEventsPost(env, 'catering', { client: LN_CFG.biz, name, phone, email: __S(b.email, 200), event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip }); } catch (e) { return __LNJ({ error: 'Please try again, or call us.' }, 502); }
   const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice; return __LNJ(j, p.status);
 }
 // ---- blog + sitemap ----
 const __bE = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-async function lnBlogFeed(env, q = '') { try { const r = await env.PORTAL.fetch('https://ln-portal/api/blog/' + LN_CFG.biz + q); return [r.status, await r.json()] } catch { return [0, null] } }
+async function lnBlogFeed(env, q = '') { try { const r = await lnPortalGet(env, '/api/blog/' + LN_CFG.biz + q, 2500); return [r.status, await r.json()] } catch { return [0, null] } }
 async function lnBlog(req, env, u) {
   const n = lnNorm(u.pathname);
   if (n === '/blog') return env.ASSETS.fetch(new Request(new URL('/blog/index.html', u), req));

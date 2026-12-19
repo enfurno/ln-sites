@@ -10,20 +10,20 @@ const indexHtml = await fs.readFile(new URL('./public/index.html', import.meta.u
 const fixture = JSON.parse(await fs.readFile(new URL('./test-hours.fixture.json', import.meta.url), 'utf8'));
 
 function env(site, legacy) {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/public/modules/')) return new Response('{}', { headers: { 'content-type': 'application/json' } });
+    if (u.includes('/api/site/')) return site ? new Response(JSON.stringify(site), { headers: { 'content-type': 'application/json' } }) : new Response('{"error":"not found"}', { status: 404 });
+    if (u.includes('/api/hours/')) return legacy ? new Response(JSON.stringify({ client: "Canrock's", hours: [], locations: [] }), { headers: { 'content-type': 'application/json' } }) : new Response('{"error":"unavailable"}', { status: 503 });
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  };
   return {
+    SITE_SUBMIT_URL: 'https://portal.example',
     ASSETS: {
       fetch: async (req) => {
         const path = new URL(req.url).pathname;
         if (path === '/' || path === '/index.html') return new Response(indexHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } });
         return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
-      },
-    },
-    PORTAL: {
-      fetch: async (url) => {
-        const u = String(url);
-        if (u.includes('/api/site/')) return site ? new Response(JSON.stringify(site), { headers: { 'content-type': 'application/json' } }) : new Response('{"error":"not found"}', { status: 404 });
-        if (u.includes('/api/hours/')) return legacy ? new Response(JSON.stringify({ client: "Canrock's", hours: [], locations: [] }), { headers: { 'content-type': 'application/json' } }) : new Response('{"error":"unavailable"}', { status: 503 });
-        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
       },
     },
   };
