@@ -231,7 +231,53 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
   const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
   return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
 }
+
+// ---- Shared portal client for public reads, visits and site events ----
+// Same base and per-site SITE_SUBMIT_SECRET as the form client. The secret names the site server-side;
+// these calls never use the personal ln-portal binding or personal D1.
+function lnPortalUrl(env, path) {
+  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
+}
+function lnPortalSignal(ms) {
+  try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
+}
+// Public reads (site, hours, menu, blog, forms, public modules): no secret, short timeout.
+async function lnPortalGet(env, path, timeoutMs) {
+  return fetch(lnPortalUrl(env, path), { headers: { accept: 'application/json' }, signal: lnPortalSignal(timeoutMs || 2500) });
+}
+// Visit beacon: fire-and-forget, one attempt, 3 s cap, never throws so /api/hit always answers 204.
+async function lnEventsHit(env, payload) {
+  try {
+    await fetch(lnPortalUrl(env, '/api/site-events/v1/hit'), {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+      body: JSON.stringify(payload),
+      signal: lnPortalSignal(3000),
+    });
+  } catch (e) {}
+}
+// Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
+// No deadline by default: the portal saves catering before PDF/email, so cutting the request short can
+// report failure for a request that was already stored. Pass timeoutMs only for bounded checks.
+async function lnEventsPost(env, action, payload, timeoutMs) {
+  const init = {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    body: JSON.stringify(payload),
+  };
+  if (timeoutMs) init.signal = lnPortalSignal(timeoutMs);
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), init);
+}
+// Capacity counts for one date (GET /resv-slots). Returns the Response: {used:{"HH:MM":{n,g}}}.
+async function lnEventsSlots(env, date, loc, timeoutMs) {
+  const q = '?date=' + encodeURIComponent(date) + (loc ? '&loc=' + encodeURIComponent(loc) : '');
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/resv-slots' + q), {
+    headers: { accept: 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    signal: lnPortalSignal(timeoutMs || 4000),
+  });
+}
 /* LN-SUBMIT:END */
+
 const LOCS = Array.isArray(CFG.locs) ? CFG.locs : [];
 const __EM = /^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
 const __lnPhoneOk = v => { const s = String(v ?? '').trim(); const d = s.replace(/\D/g, ''); return /^[0-9+()\-.\s]{7,40}$/.test(s) && d.length >= 10 && d.length <= 15 };
@@ -241,7 +287,7 @@ const __lnPartyOk = p => p === '21+' || (/^\d{1,2}$/.test(p) && Number(p) >= 1 &
 
 // ---- real requests, not promises -------------------------------------------------------------
 // Reservations and catering render an actual form and post to this worker (/api/reserve, /api/catering).
-// Catering -> PORTAL internal/catering (unchanged); reservations -> Mother Sauce
+// Catering -> Mother Sauce site-events API; reservations -> Mother Sauce
 // /api/site-submit/v1/reservation through the shared ln-submit client. The location comes from the
 // page's selected location, so the form always posts one of the site's location slugs.
 const fld = (k, l, t, o) => `<div class="mf"><label for="m-${k}">${esc(l)}</label><input id="m-${k}" name="${k}" type="${t}"${o || ''}></div>`;
@@ -256,11 +302,13 @@ ${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
 <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="sq msub" type="submit">Request a table</button>
 <p class="mmsg" role="status" aria-live="polite"></p></form>`;
-const CAT_FORM = `<form class="mform" data-ln-form="/api/catering" action="/api/catering" method="post">
+const catForm = locSlug => `<form class="mform" data-ln-form="/api/catering" action="/api/catering" method="post">
 <span class="mfh">Request catering</span>
+<input type="hidden" name="location" value="${esc(locSlug || '')}">
 <div class="r2">${fld('name', 'Name', 'text', ' required autocomplete="name" maxlength="80"')}${fld('phone', 'Phone', 'tel', ' required autocomplete="tel" maxlength="30"')}</div>
 ${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
 <div class="r2">${fld('event_date', 'Event date', 'date', ' required')}${fld('guests', 'Guests', 'number', ' min="10" max="1000" required inputmode="numeric"')}</div>
+<div class="mf"><label for="m-service">Service</label><select id="m-service" name="service" required><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></div>
 <label for="m-notes">Menu ideas, allergies, anything else</label><textarea id="m-notes" name="notes" rows="2" maxlength="2000"></textarea>
 <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="sq msub" type="submit">Send request</button>
@@ -272,7 +320,7 @@ const MOD_CSS = `.mod .mform{display:grid;gap:10px;margin-top:14px;max-width:640
 .mod .mform .mf{display:block;min-width:0}
 .mod .mform .mfh{font:700 13px/1.2 'Space Grotesk',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--acc,currentColor)}
 .mod .mform label{display:block;margin:0 0 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
-.mod .mform input,.mod .mform textarea{width:100%;min-height:42px;padding:10px 12px;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,currentColor);border-radius:4px}
+.mod .mform input,.mod .mform select,.mod .mform textarea{width:100%;min-height:42px;padding:10px 12px;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,currentColor);border-radius:4px}
 .mod .mform textarea{min-height:76px}
 .mod .mform .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 .mod .mform .msub{justify-self:start;margin-top:4px}
@@ -309,6 +357,10 @@ function page(url, d) {
   const cLocs = (contact && Array.isArray(contact.locations) ? contact.locations : []);
   const want = url.searchParams.get('loc');
   const loc = locs.find(l => l.slug === want) || locs.find(l => l.status === 'open') || locs[0] || null;
+  // An explicit ?loc=<configured slug> stays the form's location even if hours fail to load.
+  const formLoc = (want && LOCS.includes(want)) ? want : (loc ? loc.slug : (LOCS[0] || ''));
+  const locClosed = !!(loc && loc.status === 'closed');
+  const closedNote = '<p class="mc-on">This location is closed. Please choose another location for your request.</p>';
   const q = (extra) => { const p = new URLSearchParams(); if (themeKey !== CFG.theme) p.set('theme', themeKey); for (const [k, v] of Object.entries(extra)) p.set(k, v); const s = p.toString(); return s ? '/?' + s : '/'; };
   const name = (contact && contact.name) || (hours && hours.client) || CFG.name;
   const locName = loc ? (loc.name || '') : '';
@@ -348,7 +400,7 @@ function page(url, d) {
     // nothing rather than a dead row.
     const on = m.key === 'ordering' ? !!(m.st.on && url)
       : (m.key === 'careers' || m.key === 'reservations' || m.key === 'catering') ? !!m.st.on : false;
-    return { ...m, on, url, form: (m.key === 'reservations' ? resForm(loc ? loc.slug : (LOCS[0] || '')) : m.key === 'catering' ? CAT_FORM : null),
+    return { ...m, on, url, form: (m.key === 'reservations' ? (locClosed ? closedNote : resForm(formLoc)) : m.key === 'catering' ? (locClosed ? closedNote : catForm(formLoc)) : null),
       soonLabel: m.soon,
       extra: m.key === 'careers' && jobsOn ? `<ul class="jobs">${jobs.jobs.slice(0, 6).map(j => `<li>${esc(j.title || j.name || 'Open role')}</li>`).join('')}</ul>` : '' };
   });
@@ -1609,7 +1661,7 @@ export default {
     if (ICONS[url.pathname]) { const [k, t] = ICONS[url.pathname]; const b = Uint8Array.from(atob(CFG.icons[k]), c => c.charCodeAt(0)); return new Response(b, { headers: { 'content-type': t, 'cache-control': 'public, max-age=86400' } }); }
     if (url.pathname === '/site.webmanifest') return new Response(JSON.stringify({ name: CFG.icon.name, short_name: CFG.icon.short, icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }], theme_color: CFG.icon.theme, background_color: CFG.icon.theme, display: 'standalone' }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=86400' } });
     const im = url.pathname.match(/^\/img\/([a-z_]+)\.webp$/); if (im && IMG[im[1]]) { const b = Uint8Array.from(atob(IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' } }); }
-    // ---- form intake: reservations post through the portal API; catering stays on PORTAL ----
+    // ---- form intake: reservations and catering post through the portal API over HTTPS ----
     if (url.pathname === '/api/reserve' || url.pathname === '/api/catering') {
       const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
       if (req.method !== 'POST') return J({ ok: false, error: 'Method not allowed' }, 405);
@@ -1627,8 +1679,10 @@ export default {
       const ip = req.headers.get('cf-connecting-ip') || '';
       if (url.pathname === '/api/catering') {
         if (!name || phone.replace(/\D/g, '').length < 10) return J({ ok: false, error: 'Please add your name and a phone number we can call or text.' }, 400);
-        if (!env.PORTAL) return J({ ok: false, error: 'This form is not connected yet. Please call us.' }, 503);
-        let p; try { p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), notes: S(b.notes, 2000), location: loc, ip, spam: fast }) }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
+        const service = S(b.service, 20);
+        if (!['pickup', 'delivery'].includes(service)) return J({ ok: false, error: 'Please choose pickup or delivery.' }, 400);
+        if (!loc || (LOCS.length && !LOCS.includes(loc))) return J({ ok: false, error: 'Please choose a location.' }, 400);
+        let p; try { p = await lnEventsPost(env, 'catering', { client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), service, notes: S(b.notes, 2000), location: loc, ip, spam: fast }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
         const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice;
         return J(j, p.status);
       }

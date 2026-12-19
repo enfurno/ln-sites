@@ -26,10 +26,20 @@ const stripBlocks = src => src
 
 for (const rel of WORKERS) {
   const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  for (const [re, what] of BAD_CODE) assert.ok(!re.test(src), rel + ' still has ' + what);
   const code = stripBlocks(src);
-  for (const [re, what] of BAD_CODE) assert.ok(!re.test(code), rel + ' still has ' + what);
   assert.ok(code.includes('lnEventsHit('), rel + ' hit handler calls the HTTPS beacon helper');
   if (rel !== 'sites/loadednacho/worker.js') assert.ok(code.includes('/api/public/modules/'), rel + ' module gate reads the public modules route');
+}
+// Feast and Taste of China (one generator template for both production workers).
+{
+  const rel = 'sites/feast-toc-src/worker.tpl.js';
+  const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  for (const [re, what] of BAD_CODE) assert.ok(!re.test(src), rel + ' still has ' + what);
+  const code = stripBlocks(src);
+  assert.ok(code.includes('lnEventsPost('), rel + ' catering handler calls the HTTPS events helper');
+  assert.ok(code.includes('/api/public/modules/'), rel + ' reads the public modules route');
+  assert.ok(!src.includes('/internal/catering'), rel + ' old catering hook removed');
 }
 
 // Browser assets and pages under the four deployed sites must not point at the old portal host.
