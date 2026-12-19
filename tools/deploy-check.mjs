@@ -8,7 +8,7 @@ import { CFG, site, precheck, absPath, cfRequest, configKeys } from './deploylib
 
 // Exact binding contract. type:name, and the PORTAL service target. Do not drop these.
 const BINDINGS = {
-  meiji: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:BREVO_API_KEY'],
+  meiji: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:BREVO_API_KEY', 'secret_text:SITE_SUBMIT_SECRET'],
   canrocks: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal'],
   cove: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'r2_bucket:RESUMES', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:CAREERS_NOTIFY_TO'],
   loadednacho: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:SITE_SUBMIT_SECRET'],
