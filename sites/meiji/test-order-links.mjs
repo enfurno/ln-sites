@@ -113,10 +113,10 @@ const ORDER_ATTR = /\bdata-ln-order(?![\w-])/;
   assert.ok(!ORDER_HREF.test(html), 'home has no href="/order" while ordering is off');
   assert.ok(!ORDER_ATTR.test(html), 'home has no data-ln-order CTA while ordering is off');
   assert.ok(!html.includes('data-ln-mod="ordering"'), 'ordering blocks were removed');
-  assert.ok(html.includes('href="/menu"'), 'nav still renders');
+  assert.ok(html.includes('href="/experience"'), 'nav still renders');
   assert.ok(html.includes('id="ln-order-card"'), 'phone pickup card stays when ordering is off');
 
-  for (const page of ['/menu', '/locations', '/contact', '/careers', '/reservations', '/catering', '/experience']) {
+  for (const page of ['/locations', '/contact', '/careers', '/reservations', '/catering', '/experience']) {
     const r = await get(worker, env, page);
     assert.equal(r.status, 200, `${page} status`);
     const body = await r.text();

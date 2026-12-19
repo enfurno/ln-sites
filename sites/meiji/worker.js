@@ -407,8 +407,10 @@ if(L){try{var j=JSON.parse(L.textContent),a=attrs(L),l=lnbrPick(d,a.loc);if(l&&l
 // Server-side hours: rewrite the location cards before first paint from the bridge payload.
 async function lnBridgeHtml(r,env){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridge(env,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
 
-// LN Client Portal: /menu.json is served live from ln-portal (menu-live.js falls back to /menu.json)
+// LN Client Portal: /api/menu serves the portal menu for future use. The old placeholder /menu page is
+// gone: /menu redirects to /experience until the client supplies a confirmed menu (card meiji-menu-placeholder).
 const __lnInner ={...__site,async fetch(r,e,x){const u=new URL(r.url);
+if(u.pathname==='/menu'||u.pathname==='/menu/'||u.pathname==='/menu.html')return Response.redirect(new URL('/experience'+(u.search||''),u).toString(),301);
 if(u.pathname==='/api/menu'){try{const p=await e.PORTAL.fetch('https://ln-portal/api/menu/meiji');if(p.ok){const d=await p.json();
 d.categories=d.categories.map(c=>({...c,items:c.items.map(i=>i.soldOut?{...i,name:i.name+' (sold out today)'}:i)}));
 return new Response(JSON.stringify(d),{headers:{'content-type':'application/json','cache-control':'no-cache','x-menu-source':'ln-portal'}})}}catch(err){}}
