@@ -52,17 +52,13 @@ function assets() {
 
 const worker = (await import(new URL('./worker.js', import.meta.url).href + '?menu=' + Date.now())).default;
 const modules = { applications: true, reservations: true, catering: true, loyalty: true, blog: false, ordering: false };
-const env = {
-  ASSETS: assets(),
-  PORTAL: {
-    fetch: async (url) => {
-      if (String(url) === 'https://ln-portal/api/modules/meiji') {
-        return new Response(JSON.stringify(modules), { headers: { 'content-type': 'application/json' } });
-      }
-      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-    },
-  },
+globalThis.fetch = async (url) => {
+  if (String(url) === 'https://portal.example/api/public/modules/meiji') {
+    return new Response(JSON.stringify(modules), { headers: { 'content-type': 'application/json' } });
+  }
+  return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
 };
+const env = { ASSETS: assets(), SITE_SUBMIT_URL: 'https://portal.example' };
 const get = (p) => worker.fetch(new Request('https://meijiok.com' + p), env, { waitUntil() {} });
 
 // Static guard: placeholder page, data and script are gone, and no page links to /menu.

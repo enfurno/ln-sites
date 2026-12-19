@@ -55,18 +55,14 @@ async function loadWorker(tag) {
 }
 
 function envFor(modules) {
-  return {
-    ASSETS: assets(),
-    PORTAL: {
-      fetch: async (url) => {
-        const u = String(url);
-        if (u === 'https://ln-portal/api/modules/meiji') {
-          return new Response(JSON.stringify(modules), { headers: { 'content-type': 'application/json' } });
-        }
-        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      },
-    },
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u === 'https://portal.example/api/public/modules/meiji') {
+      return new Response(JSON.stringify(modules), { headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
   };
+  return { ASSETS: assets(), SITE_SUBMIT_URL: 'https://portal.example' };
 }
 
 async function get(worker, env, p) {

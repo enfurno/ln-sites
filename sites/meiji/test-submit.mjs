@@ -19,37 +19,28 @@ const LOYALTY_KEYS = ['birthday', 'consent', 'elapsed', 'email', 'location', 'na
 const APPLICATION_KEYS = ['availability', 'consent', 'elapsed', 'email', 'experience', 'location', 'name', 'notes', 'phone', 'position', 'start_date', 'website'];
 const RESERVATION_KEYS = ['elapsed', 'email', 'location', 'name', 'notes', 'party_size', 'phone', 'res_date', 'res_time', 'website'];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PORTAL_ONLY_MODULES = /^https:\/\/ln-portal\/api\/modules\/meiji$/;
+const PUBLIC_MODULES = 'https://portal.example/api/public/modules/meiji';
 
 async function freshWorker() {
   return (await import(new URL('./worker.js', import.meta.url).href + '?submit=' + Math.random())).default;
 }
 
+let gateCalls = [];
 function envFor() {
-  const portalCalls = [];
+  gateCalls = [];
   const env = {
     SITE_SUBMIT_SECRET: JSON.stringify({ current: 'meiji-secret', previous: '' }),
     SITE_SUBMIT_URL: 'https://portal.example',
-    PORTAL: {
-      fetch: async (url) => {
-        const u = String(url);
-        portalCalls.push(u);
-        if (u === 'https://ln-portal/api/modules/meiji') {
-          return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-        }
-        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      },
-    },
   };
   Object.defineProperty(env, 'DB', { get() { throw new Error('env.DB must not be accessed'); } });
-  return { env, portalCalls };
+  Object.defineProperty(env, 'PORTAL', { get() { throw new Error('env.PORTAL must not be accessed'); } });
+  return { env, portalCalls: gateCalls };
 }
 
 function assertPortalClean(portalCalls) {
-  assert.ok(portalCalls.length >= 1, 'module gate read /api/modules/meiji');
-  assert.ok(portalCalls.every(u => PORTAL_ONLY_MODULES.test(u)), 'PORTAL only serves /api/modules/meiji, saw: ' + portalCalls.join(', '));
-  assert.ok(!portalCalls.some(u => u.includes('/internal/application-submitted') || u.includes('/internal/reservation-booked')), 'no old form hooks');
-  assert.ok(!portalCalls.some(u => u.includes('/api/forms/')), '/api/forms/ must not be called on POST');
+  assert.ok(portalCalls.length >= 1, 'module gate read /api/public/modules/meiji');
+  assert.ok(portalCalls.every(u => u === PUBLIC_MODULES), 'only the public modules read is allowed, saw: ' + portalCalls.join(', '));
+  assert.ok(!portalCalls.some(u => u.includes('/internal/') || u.includes('/api/forms/')), 'no old hooks or form rules on POST');
 }
 
 function mock(handler) {
@@ -60,7 +51,12 @@ function mock(handler) {
       method: init.method,
       headers: new Headers(init.headers || {}),
       body: init.body,
+      signal: init.signal,
     };
+    if (rec.url === PUBLIC_MODULES) {
+      gateCalls.push(rec.url);
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     calls.push(rec);
     return handler(rec, calls.length);
   };
@@ -531,6 +527,92 @@ const reserve = {
   assert.equal(r.status, 503);
   assert.deepEqual(r.body, { ok: false, error: OUTAGE });
   assert.equal(calls.length, 1, 'malformed JSON is terminal');
+}
+
+// --- site-events API: visit beacon, catering and reservation capacity over HTTPS with the site secret ---
+{
+  const { env } = envFor();
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://meijiok.com/api/hit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': 'ua-test' },
+    body: JSON.stringify({ p: '/menu?x', r: 'https://x.test/', q: '?utm_source=a', t: 1 }),
+  }), env, { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  const hit = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/hit');
+  assert.ok(hit, 'visit beacon posts to the site-events API');
+  assert.equal(hit.method, 'POST');
+  assert.equal(hit.headers.get('authorization'), 'Bearer meiji-secret');
+  const hb = JSON.parse(hit.body);
+  assert.deepEqual(Object.keys(hb).sort(), ['city', 'country', 'host', 'path', 'q', 'ref', 't', 'ua']);
+  assert.equal(hb.host, 'meijiok.com');
+  assert.equal(hb.path, '/menu?x');
+  assert.equal(hb.ref, 'https://x.test/');
+  assert.equal(hb.q, '?utm_source=a');
+  assert.equal(hb.t, 1);
+  assert.equal(hb.ua, 'ua-test');
+  assert.equal(calls.length, 1, 'beacon makes no other portal call');
+}
+{
+  const { env } = envFor();
+  const calls = mock((rec) => {
+    if (rec.url === 'https://portal.example/api/site-events/v1/catering') return new Response('{"ok":true,"id":9,"notice":"sent"}', { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  });
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://meijiok.com/api/catering', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.5' },
+    body: JSON.stringify({ name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2027-02-10', event_time: '12:00', guests: '20', service: 'pickup', location: 'okc-memorial', notes: 'hi', elapsed: 5000 }),
+  }), env, { waitUntil() {} });
+  assert.equal(res.status, 200);
+  const j = await res.json();
+  assert.deepEqual(j, { ok: true, id: 9 }, 'notice is stripped and portal body/status pass through');
+  const cat = calls.find(c => c.url === 'https://portal.example/api/site-events/v1/catering');
+  assert.ok(cat, 'catering posts to the site-events API');
+  assert.equal(cat.method, 'POST');
+  assert.equal(cat.headers.get('authorization'), 'Bearer meiji-secret');
+  assert.equal(cat.signal, undefined, 'catering has no short client deadline that could report failure after the portal saved it');
+  const cb = JSON.parse(cat.body);
+  assert.equal(cb.client, 'meiji');
+  assert.equal(cb.ip, '203.0.113.5');
+  assert.ok(!cb.spam, 'a normal-speed catering request is not flagged spam');
+  assert.equal(cb.name, 'Pat');
+  assert.equal(cb.location, 'okc-memorial');
+}
+{
+  const { env } = envFor();
+  const calls = mock((rec) => {
+    if (rec.url.startsWith('https://portal.example/api/forms/meiji?module=reservations')) return new Response(JSON.stringify({ module: 'reservations', config: { rules: { pacing: { on: true, mode: 'guests', max: 20, slot: 60 } } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (rec.url === 'https://portal.example/api/site-events/v1/resv-slots?date=2027-03-02&loc=okc-memorial') return new Response(JSON.stringify({ used: { '18:00': { n: 2, g: 6 } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  });
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://meijiok.com/api/resv-slots?date=2027-03-02&loc=okc-memorial'), env, { waitUntil() {} });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { used: { '18:00': { n: 2, g: 6 } } });
+  const slots = calls.find(c => c.url.startsWith('https://portal.example/api/site-events/v1/resv-slots'));
+  assert.ok(slots, 'capacity read goes to the site-events API');
+  assert.equal(slots.headers.get('authorization'), 'Bearer meiji-secret');
+}
+
+// Non-object JSON bodies: hit still answers 204, catering is rejected with 400 and no portal write.
+{
+  const { env } = envFor();
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  const w = await freshWorker();
+  const res = await w.fetch(new Request('https://meijiok.com/api/hit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+  assert.equal(res.status, 204);
+  await Promise.all(tasks);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].body).path, '/');
+  const c = await w.fetch(new Request('https://meijiok.com/api/catering', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'null' }), env, { waitUntil() {} });
+  assert.equal(c.status, 400);
+  assert.equal(calls.length, 1, 'null catering body never reaches the site-events API');
 }
 
 console.log('meiji submit client: all checks pass');
