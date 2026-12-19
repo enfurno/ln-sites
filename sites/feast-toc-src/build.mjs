@@ -46,7 +46,7 @@ const modsToc = {
 
 const brands = {
   'feast-preview': {
-    slug: 'feastbuffet', name: 'Feast Buffet', titleTail: 'All-you-can-eat buffet in Oklahoma', cuisine: ['Asian', 'Buffet'],
+    slug: 'feastbuffet', locs: ['okc', 'midwest-city'], name: 'Feast Buffet', titleTail: 'All-you-can-eat buffet in Oklahoma', cuisine: ['Asian', 'Buffet'],
     // Cloudflare Web Analytics token for the feastbuffetok.com zone; baked into the head so the
     // edge does not inject the beacon (injection rewrites the HTML and strips the ETag).
     analyticsToken: 'c21b994d345f447684b24c8dd9d7200d',
@@ -87,7 +87,7 @@ const brands = {
     favicon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#C8232B"/><path d="M12 34h40a20 20 0 0 1-40 0z" fill="#FFF4E2"/></svg>',
   },
   'toc-preview': {
-    slug: 'tasteofchina', name: 'Taste of China', titleTail: 'Chinese buffet in South Oklahoma City', cuisine: ['Chinese', 'Buffet'],
+    slug: 'tasteofchina', locs: ['okc'], name: 'Taste of China', titleTail: 'Chinese buffet in South Oklahoma City', cuisine: ['Chinese', 'Buffet'],
     // Cloudflare Web Analytics token for the tasteofchinaok.com zone; baked into the head so the
     // edge does not inject the beacon (injection rewrites the HTML and strips the ETag).
     analyticsToken: '54efa20de2274ccd9fddcbf081461f84',

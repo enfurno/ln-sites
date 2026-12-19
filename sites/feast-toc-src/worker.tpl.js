@@ -86,17 +86,171 @@ function modState(mods, key) {
 }
 const safeUrl = u => { try { const x = new URL(String(u)); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
 
+/* LN-SUBMIT:START — generated from shared/ln-submit/client.js, do not edit in place */
+// Shared client for client-site form submissions over the Mother Sauce HTTPS API.
+// Injected into each single-module site worker between the LN-SUBMIT markers by
+// tools/submit-client.mjs; do not copy or edit it in a worker by hand.
+//
+// Contract: POST /api/site-submit/v1/{kind} with Authorization: Bearer <current secret>,
+// Idempotency-Key: UUID and body { site, submitted_at, data }.
+// SITE_SUBMIT_SECRET is JSON text {"current":"<token>","previous":"<token or empty>"};
+// only the current token is sent as Bearer, never the raw JSON text.
+// Retries only network, 429, 503 and broken 200/201 response streams, at most three retries
+// reusing the same key. Malformed JSON and 400, 401, 403 or 409 are never retried.
+// No personal D1 fallback.
+const LN_SUBMIT_OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const LN_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
+const LN_SUBMIT_CHECK = 'Please check the form and try again.';
+const LN_SUBMIT_RETRY_DELAYS = [250, 750, 1500];
+
+function lnSubmitKey() {
+  try {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch (e) {}
+  try {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
+}
+
+// Read only the current token out of the JSON Worker secret. Never log or return it.
+function lnSubmitToken(env) {
+  const raw = env && env.SITE_SUBMIT_SECRET;
+  let cfg = raw;
+  if (typeof raw === 'string') {
+    try { cfg = JSON.parse(raw); } catch (e) { return ''; }
+  }
+  if (!cfg || typeof cfg !== 'object') return '';
+  return typeof cfg.current === 'string' ? cfg.current.trim() : '';
+}
+
+function lnSubmitSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function lnSubmitOutcome(status, j) {
+  if (status === 409) return { ok: false, status: 409, error: LN_SUBMIT_ALREADY, code: (j && j.error) || 'already_received' };
+  if (status === 400) return { ok: false, status: 400, error: LN_SUBMIT_CHECK, code: (j && j.error) || 'invalid_submission' };
+  if (status === 401 || status === 403) return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 401 ? 'unauthorized' : 'forbidden' };
+  if ((status === 201 || status === 200) && j && j.ok === true) {
+    return {
+      ok: true,
+      status,
+      id: j.id == null ? null : j.id,
+      duplicate: !!j.duplicate,
+      key: j.key || j.attachment_key || (j.attachment && j.attachment.key) || (j.attachment && j.attachment.id) || null,
+    };
+  }
+  return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: (j && j.error) || 'temporarily_unavailable' };
+}
+
+async function lnSubmitRequest(env, path, init, opts) {
+  const base = String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '');
+  const url = base + path;
+  const key = (opts && opts.idempotencyKey) || lnSubmitKey();
+  const headers = Object.assign({}, init.headers || {}, {
+    authorization: 'Bearer ' + lnSubmitToken(env),
+    'idempotency-key': key,
+  });
+  const attempts = LN_SUBMIT_RETRY_DELAYS.length + 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      const baseDelay = LN_SUBMIT_RETRY_DELAYS[attempt - 1] || LN_SUBMIT_RETRY_DELAYS[LN_SUBMIT_RETRY_DELAYS.length - 1];
+      await lnSubmitSleep(baseDelay + Math.floor(Math.random() * 100));
+    }
+    let res;
+    try {
+      const signal = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') ? AbortSignal.timeout(8000) : undefined;
+      res = await fetch(url, { method: 'POST', headers, body: init.body, signal });
+    } catch (e) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+    }
+    const status = res.status;
+    if (status === 429 || status === 503) {
+      if (attempt + 1 < attempts) continue;
+      return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: status === 429 ? 'rate_limited' : 'temporarily_unavailable' };
+    }
+    let text;
+    try {
+      text = await res.text();
+    } catch (e) {
+      // A committed write can lose its response stream after headers; replay safely with the same key.
+      if (status === 200 || status === 201) {
+        if (attempt + 1 < attempts) continue;
+        return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+      }
+      return lnSubmitOutcome(status, null);
+    }
+    let j = null;
+    if (text) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    return lnSubmitOutcome(status, j);
+  }
+  return { ok: false, status: 503, error: LN_SUBMIT_OUTAGE, code: 'network' };
+}
+
+async function lnSubmit(env, site, kind, data, opts) {
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/' + encodeURIComponent(kind), {
+    headers: { 'content-type': 'application/json' },
+    body,
+  }, opts);
+}
+
+// Raw file bytes, exact MIME type and the encoded filename; never multipart form data.
+async function lnSubmitAttachment(env, file, opts) {
+  let bytes;
+  if (file && typeof file.arrayBuffer === 'function') bytes = await file.arrayBuffer();
+  else if (file instanceof ArrayBuffer || ArrayBuffer.isView(file)) bytes = file;
+  else bytes = new Uint8Array(0);
+  const filename = (opts && opts.filename) || (file && file.name) || 'file';
+  const mime = (opts && opts.contentType) || (file && file.type) || 'application/octet-stream';
+  return lnSubmitRequest(env, '/api/site-submit/v1/application-attachment', {
+    headers: {
+      'content-type': mime,
+      'x-file-name': encodeURIComponent(String(filename)),
+    },
+    body: bytes,
+  }, opts);
+}
+
+// Future reservation manage updates need the visitor IP as a header, never in data.
+async function lnSubmitReservationUpdate(env, site, data, opts) {
+  const headers = { 'content-type': 'application/json' };
+  const visitorIp = opts && (opts.visitorIp || opts.ip);
+  if (visitorIp) headers['x-visitor-ip'] = String(visitorIp);
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
+}
+/* LN-SUBMIT:END */
+const LOCS = Array.isArray(CFG.locs) ? CFG.locs : [];
+const __EM = /^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
+const __lnPhoneOk = v => { const s = String(v ?? '').trim(); const d = s.replace(/\D/g, ''); return /^[0-9+()\-.\s]{7,40}$/.test(s) && d.length >= 10 && d.length <= 15 };
+const __lnRealDate = s => { const v = String(s ?? ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false; const t = Date.parse(v + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v };
+const __lnElapsed = d => { const n = Number(d && d.elapsed); return Number.isFinite(n) && n > 0 ? Math.min(n, 3600000) : 0 };
+const __lnPartyOk = p => p === '21+' || (/^\d{1,2}$/.test(p) && Number(p) >= 1 && Number(p) <= 50);
+
 // ---- real requests, not promises -------------------------------------------------------------
 // Reservations and catering render an actual form and post to this worker (/api/reserve, /api/catering).
-// The worker relays to Mother Sauce the same way cove/meiji do: catering -> PORTAL internal/catering,
-// reservations -> the shared cove_reservations table through the DB binding, separated by brand.
+// Catering -> PORTAL internal/catering (unchanged); reservations -> Mother Sauce
+// /api/site-submit/v1/reservation through the shared ln-submit client. The location comes from the
+// page's selected location, so the form always posts one of the site's location slugs.
 const fld = (k, l, t, o) => `<div class="mf"><label for="m-${k}">${esc(l)}</label><input id="m-${k}" name="${k}" type="${t}"${o || ''}></div>`;
-const RES_FORM = `<form class="mform" data-ln-form="/api/reserve" action="/api/reserve" method="post">
+const resForm = locSlug => `<form class="mform" data-ln-form="/api/reserve" action="/api/reserve" method="post">
 <span class="mfh">Book a table</span>
 <div class="r2">${fld('name', 'Name', 'text', ' required autocomplete="name" maxlength="80"')}${fld('phone', 'Phone', 'tel', ' required autocomplete="tel" maxlength="30"')}</div>
 ${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
+<input type="hidden" name="location" value="${esc(locSlug || '')}">
 <div class="r2">${fld('date', 'Date', 'date', ' required')}${fld('time', 'Time', 'time', ' required')}</div>
-<div class="r2">${fld('party', 'Party size', 'number', ' min="1" max="30" required inputmode="numeric"')}${fld('location', 'Location', 'text', ' maxlength="60"')}</div>
+<div class="r2">${fld('party', 'Party size', 'number', ' min="1" max="30" required inputmode="numeric"')}</div>
 <label for="m-notes">Anything we should know?</label><textarea id="m-notes" name="notes" rows="2" maxlength="1000"></textarea>
 <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="sq msub" type="submit">Request a table</button>
@@ -193,7 +347,7 @@ function page(url, d) {
     // nothing rather than a dead row.
     const on = m.key === 'ordering' ? !!(m.st.on && url)
       : (m.key === 'careers' || m.key === 'reservations' || m.key === 'catering') ? !!m.st.on : false;
-    return { ...m, on, url, form: (m.key === 'reservations' ? RES_FORM : m.key === 'catering' ? CAT_FORM : null),
+    return { ...m, on, url, form: (m.key === 'reservations' ? resForm(loc ? loc.slug : (LOCS[0] || '')) : m.key === 'catering' ? CAT_FORM : null),
       soonLabel: m.soon,
       extra: m.key === 'careers' && jobsOn ? `<ul class="jobs">${jobs.jobs.slice(0, 6).map(j => `<li>${esc(j.title || j.name || 'Open role')}</li>`).join('')}</ul>` : '' };
   });
@@ -1396,37 +1550,42 @@ export default {
     if (ICONS[url.pathname]) { const [k, t] = ICONS[url.pathname]; const b = Uint8Array.from(atob(CFG.icons[k]), c => c.charCodeAt(0)); return new Response(b, { headers: { 'content-type': t, 'cache-control': 'public, max-age=86400' } }); }
     if (url.pathname === '/site.webmanifest') return new Response(JSON.stringify({ name: CFG.icon.name, short_name: CFG.icon.short, icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }], theme_color: CFG.icon.theme, background_color: CFG.icon.theme, display: 'standalone' }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=86400' } });
     const im = url.pathname.match(/^\/img\/([a-z_]+)\.webp$/); if (im && IMG[im[1]]) { const b = Uint8Array.from(atob(IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' } }); }
-    // ---- form intake: reservations and catering post here, this worker relays to Mother Sauce ----
+    // ---- form intake: reservations post through the portal API; catering stays on PORTAL ----
     if (url.pathname === '/api/reserve' || url.pathname === '/api/catering') {
       const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
       if (req.method !== 'POST') return J({ ok: false, error: 'Method not allowed' }, 405);
+      if (url.pathname === '/api/reserve') {
+        const mods = await ms('/api/public/modules/' + CFG.slug, ctx);
+        if (!modState(mods, 'reservations').on) return J({ ok: false, error: "This isn't available online right now. Please call us." }, 403);
+      }
       const raw = await req.text(); if (raw.length > 12000) return J({ ok: false, error: 'Too large' }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch (e) { try { b = Object.fromEntries(new URLSearchParams(raw)); } catch (e2) { return J({ ok: false, error: 'Bad request' }, 400); } }
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return J({ ok: false, error: 'Bad request' }, 400);
       if (b.website) return J({ ok: true });
       const S = (v, n) => String(v ?? '').trim().slice(0, n);
       const name = S(b.name, 120), phone = S(b.phone, 40), email = S(b.email, 200).toLowerCase(), loc = S(b.location, 60);
-      if (!name || phone.replace(/\D/g, '').length < 10) return J({ ok: false, error: 'Please add your name and a phone number we can call or text.' }, 400);
       const fast = Number(b.elapsed) > 0 && Number(b.elapsed) < 2500; // too fast = saved and flagged, not dropped
-      const ip = req.headers.get('cf-connecting-ip') || '', ua = S(req.headers.get('user-agent'), 300);
+      const ip = req.headers.get('cf-connecting-ip') || '';
       if (url.pathname === '/api/catering') {
+        if (!name || phone.replace(/\D/g, '').length < 10) return J({ ok: false, error: 'Please add your name and a phone number we can call or text.' }, 400);
         if (!env.PORTAL) return J({ ok: false, error: 'This form is not connected yet. Please call us.' }, 503);
         let p; try { p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), notes: S(b.notes, 2000), location: loc, ip, spam: fast }) }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
         const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice;
         return J(j, p.status);
       }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.time || '')) return J({ ok: false, error: 'Please pick a date and time.' }, 400);
-      if (!env.DB) return J({ ok: false, error: 'This form is not connected yet. Please call us.' }, 503);
-      const party = S(b.party, 4), notes = S(b.notes, 1000);
-      if (!party) return J({ ok: false, error: 'Please choose your party size.' }, 400);
-      try {
-        // cove_reservations is shared by cove, meiji and feast; brand separates them, and every
-        // list query filters on brand, so a feast booking never shows in Cove's or Meiji's list.
-        const r = await env.DB.prepare("INSERT INTO cove_reservations (brand,status,name,phone,email,res_date,res_time,party_size,notes,ip,user_agent,location,spam) VALUES (?,'new',?,?,?,?,?,?,?,?,?,?,?) RETURNING id")
-          .bind(CFG.slug, name, phone, email, b.date, b.time, party, notes, ip, ua, loc, fast ? 1 : 0).first();
-        const id = r && r.id;
-        if (id && email && !fast && env.PORTAL) { try { await env.PORTAL.fetch('https://ln-portal/internal/reservation-booked', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: CFG.slug, id }) }); } catch (e) {} }
-        return J({ ok: true, id });
-      } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
+      if (!name || !__lnPhoneOk(phone)) return J({ ok: false, error: 'Please add your name and a phone number we can call or text.' }, 400);
+      if (email && !__EM.test(email)) return J({ ok: false, error: 'Please enter a valid email.' }, 400);
+      const dateRaw = typeof b.date === 'string' ? b.date.trim() : '', timeRaw = typeof b.time === 'string' ? b.time.trim() : '';
+      if (!__lnRealDate(dateRaw) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeRaw)) return J({ ok: false, error: 'Please pick a date and time.' }, 400);
+      const partyRaw = b.party == null ? '' : String(b.party).trim();
+      if (!__lnPartyOk(partyRaw)) return J({ ok: false, error: 'Please choose your party size.' }, 400);
+      if (loc && !LOCS.includes(loc)) return J({ ok: false, error: 'Please choose a location.' }, 400);
+      const place = loc || LOCS[0] || '';
+      const occ = typeof b.occasion === 'string' ? b.occasion.trim() : '', nraw = typeof b.notes === 'string' ? b.notes.trim() : '';
+      const notes = [occ, nraw].filter(Boolean).join(' | ').slice(0, 1000);
+      const r = await lnSubmit(env, CFG.slug, 'reservation', { name, phone, email, res_date: dateRaw, res_time: timeRaw, party_size: partyRaw, notes, location: place, website: '', elapsed: __lnElapsed(b) });
+      if (!r.ok) return J({ ok: false, error: r.error }, r.status || 503);
+      return J({ ok: true });
     }
     if (url.pathname !== '/' && url.pathname !== '/index.html') return new Response('Not found', { status: 404, headers: { 'x-robots-tag': 'noindex' } });
     const s = CFG.slug;

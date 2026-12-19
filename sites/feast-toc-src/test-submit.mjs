@@ -1,0 +1,332 @@
+// Proves the Feast Buffet and Taste of China shared worker template posts reservations to the
+// Mother Sauce portal API with exact allow-lists, location slugs, validation, retries and error
+// copy, stays behind the reservations module gate, never writes personal D1 or calls the old
+// reservation hook, and leaves catering on its existing PORTAL route.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+globalThis.caches ??= { default: { match: async () => null, put: async () => {} } };
+const delays = [];
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms) => {
+  if (typeof ms === 'number') delays.push(ms);
+  return realSetTimeout(fn, 0);
+};
+
+const TPL = fs.readFileSync(new URL('./worker.tpl.js', import.meta.url), 'utf8');
+const UPLOAD_PROD = fs.readFileSync(new URL('./upload-prod.mjs', import.meta.url), 'utf8');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ln-feast-toc-test-'));
+let seq = 0;
+
+async function freshWorker(slug, locs) {
+  const cfg = { slug, locs, name: slug };
+  const src = TPL
+    .replace('__CFG__', JSON.stringify(cfg))
+    .replace('__IMG__', '{}')
+    .replace('__PVBANNER__', '')
+    .replaceAll('__PVH__', '0px');
+  const file = path.join(TMP, 'w' + (++seq) + '.mjs');
+  fs.writeFileSync(file, src);
+  return (await import(pathToFileURL(file).href)).default;
+}
+
+const OUTAGE = 'We couldn’t send your form right now. Your information has not been submitted. Please try again.';
+const ALREADY = 'We already have this submission. Please wait while we process it.';
+const CHECK = 'Please check the form and try again.';
+const RES_KEYS = ['elapsed', 'email', 'location', 'name', 'notes', 'party_size', 'phone', 'res_date', 'res_time', 'website'];
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const json = (o, status = 200) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+
+function mockFetch({ modules, submit } = {}) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const rec = { url: String(url), method: init.method || 'GET', headers: new Headers(init.headers || {}), body: init.body };
+    calls.push(rec);
+    if (rec.url.startsWith('https://mothersauce.app/api/public/modules/')) return json(modules ?? { reservations: true });
+    if (rec.url.startsWith('https://portal.example/api/site-submit/v1/')) {
+      if (submit) return submit(rec, calls.filter(c => c.url.startsWith('https://portal.example/api/site-submit/v1/')).length);
+      return json({ ok: true, id: 1, duplicate: false }, 201);
+    }
+    return json({ error: 'not found' }, 404);
+  };
+  return calls;
+}
+
+const submitCalls = calls => calls.filter(c => c.url.startsWith('https://portal.example/api/site-submit/'));
+
+function envFor(slug, secret) {
+  const portalCalls = [];
+  const env = {
+    SITE_SUBMIT_SECRET: JSON.stringify({ current: secret, previous: '' }),
+    SITE_SUBMIT_URL: 'https://portal.example',
+    PORTAL: {
+      fetch: async (url, init) => {
+        const u = String(url);
+        portalCalls.push({ url: u, init });
+        if (u === 'https://ln-portal/internal/catering') return json({ ok: true, id: 5 });
+        return json({}, 404);
+      },
+    },
+  };
+  Object.defineProperty(env, 'DB', { get() { throw new Error('env.DB must not be accessed'); } });
+  return { env, portalCalls };
+}
+
+async function post(slug, locs, pathname, payload, env, { form = false } = {}) {
+  const worker = await freshWorker(slug, locs);
+  const tasks = [];
+  const init = { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9', 'user-agent': 'test-agent' } };
+  if (form) {
+    init.headers['content-type'] = 'application/x-www-form-urlencoded';
+    init.body = new URLSearchParams(payload).toString();
+  } else {
+    init.headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(payload);
+  }
+  const req = new Request('https://' + slug + '.test' + pathname, init);
+  const res = await worker.fetch(req, env, { waitUntil(p) { tasks.push(Promise.resolve(p).catch(() => {})); } });
+  const body = await res.json();
+  await Promise.all(tasks);
+  return { status: res.status, body };
+}
+
+function ok201(rec, slug, secret) {
+  assert.equal(rec.url, 'https://portal.example/api/site-submit/v1/reservation');
+  assert.equal(rec.method, 'POST');
+  assert.equal(rec.headers.get('authorization'), 'Bearer ' + secret);
+  assert.equal(rec.headers.get('content-type'), 'application/json');
+  assert.match(rec.headers.get('idempotency-key'), UUID_V4, 'idempotency key is a UUID v4');
+  const body = JSON.parse(rec.body);
+  assert.deepEqual(Object.keys(body).sort(), ['data', 'site', 'submitted_at']);
+  assert.equal(body.site, slug);
+  assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(body.submitted_at) && Number.isFinite(Date.parse(body.submitted_at)), 'submitted_at is ISO-8601');
+  return body;
+}
+
+const brands = [
+  { slug: 'feastbuffet', locs: ['okc', 'midwest-city'], location: 'midwest-city', secret: 'feast-secret' },
+  { slug: 'tasteofchina', locs: ['okc'], location: 'okc', secret: 'taste-secret' },
+];
+
+const base = {
+  name: ' Sam Rivera ',
+  phone: '(405) 555-0101',
+  email: 'Sam@Example.com',
+  date: '2030-03-02',
+  time: '18:00',
+  party: '4',
+  occasion: 'Birthday',
+  notes: 'Window seat',
+  website: '',
+  elapsed: 1100,
+  ip: '198.51.100.7',
+  user_agent: 'spoofed',
+  source: 'bad',
+};
+
+for (const brand of brands) {
+  // Module gate: reservations off answers 403 and never calls the site-submit API.
+  {
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({ modules: { reservations: false } });
+    const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location }, env);
+    assert.equal(r.status, 403);
+    assert.deepEqual(r.body, { ok: false, error: "This isn't available online right now. Please call us." });
+    assert.equal(submitCalls(calls).length, 0);
+    assert.equal(calls.filter(c => c.url.includes('/api/public/modules/')).length, 1);
+  }
+
+  // Valid reservation -> reservation kind with exact allow-listed data and envelope.
+  {
+    delays.length = 0;
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({ modules: { reservations: true } });
+    const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location }, env);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { ok: true }, 'worker returns only ok, never the portal id');
+    const out = submitCalls(calls);
+    assert.equal(out.length, 1);
+    const body = ok201(out[0], brand.slug, brand.secret);
+    assert.deepEqual(Object.keys(body.data).sort(), RES_KEYS, 'reservation data carries only allow-listed keys');
+    assert.equal(body.data.name, 'Sam Rivera');
+    assert.equal(body.data.phone, '(405) 555-0101');
+    assert.equal(body.data.email, 'sam@example.com');
+    assert.equal(body.data.res_date, '2030-03-02', 'form date maps to res_date');
+    assert.equal(body.data.res_time, '18:00', 'form time maps to res_time');
+    assert.equal(body.data.party_size, '4', 'form party maps to party_size string');
+    assert.equal(body.data.notes, 'Birthday | Window seat', 'occasion + notes map to notes');
+    assert.equal(body.data.location, brand.location);
+    assert.equal(body.data.website, '');
+    assert.equal(body.data.elapsed, 1100);
+    for (const k of ['date', 'time', 'party', 'occasion', 'ip', 'user_agent', 'source']) {
+      assert.equal(body.data[k], undefined, k + ' is not forwarded');
+      assert.equal(k in body.data, false, k + ' key is absent');
+    }
+    assert.ok(!JSON.stringify(r.body).includes('1') && !JSON.stringify(r.body).includes(brand.secret));
+    assert.ok(!calls.some(c => c.url.includes('/internal/reservation-booked')), 'old reservation hook not called');
+  }
+
+  // Blank location defaults to the first location slug; an unknown location is rejected locally.
+  {
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({ modules: { reservations: true } });
+    let r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: '' }, env);
+    assert.equal(r.status, 200);
+    assert.equal(JSON.parse(submitCalls(calls)[0].body).data.location, brand.locs[0]);
+    const before = submitCalls(calls).length;
+    r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: 'norman' }, env);
+    assert.equal(r.status, 400);
+    assert.deepEqual(r.body, { ok: false, error: 'Please choose a location.' });
+    assert.equal(submitCalls(calls).length, before, 'invalid location never reaches the portal');
+  }
+
+  // Honeypot returns ok with no site-submit call.
+  {
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({ modules: { reservations: true } });
+    const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location, website: 'spam' }, env);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { ok: true });
+    assert.equal(submitCalls(calls).length, 0);
+  }
+
+  // Local validation copy and zero site-submit calls.
+  {
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({ modules: { reservations: true } });
+    const cases = [
+      [{ name: '' }, 'Please add your name and a phone number we can call or text.'],
+      [{ phone: '' }, 'Please add your name and a phone number we can call or text.'],
+      [{ phone: '123' }, 'Please add your name and a phone number we can call or text.'],
+      [{ phone: 'abcdefghij' }, 'Please add your name and a phone number we can call or text.'],
+      [{ email: 'not-an-email' }, 'Please enter a valid email.'],
+      [{ date: '2030-02-30' }, 'Please pick a date and time.'],
+      [{ date: '2030-03-02x' }, 'Please pick a date and time.'],
+      [{ time: '18:00x' }, 'Please pick a date and time.'],
+      [{ time: '24:00' }, 'Please pick a date and time.'],
+      [{ party: '' }, 'Please choose your party size.'],
+      [{ party: '0' }, 'Please choose your party size.'],
+      [{ party: '51' }, 'Please choose your party size.'],
+      [{ party: '4x' }, 'Please choose your party size.'],
+      [{ location: 'norman' }, 'Please choose a location.'],
+    ];
+    for (const [patch, error] of cases) {
+      const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location, ...patch }, env);
+      assert.equal(r.status, 400, JSON.stringify(patch));
+      assert.deepEqual(r.body, { ok: false, error }, JSON.stringify(patch));
+    }
+    assert.equal(submitCalls(calls).length, 0, 'local validation errors never reach the portal');
+  }
+
+  // Party 1..50 and 21+ pass the local check.
+  {
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({ modules: { reservations: true } });
+    for (const party of ['1', '12', '30', '50', '21+']) {
+      const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location, party }, env);
+      assert.equal(r.status, 200, party);
+      assert.equal(JSON.parse(submitCalls(calls).at(-1).body).data.party_size, party);
+    }
+  }
+
+  // 503 then 201: one retry with the same key and body.
+  {
+    delays.length = 0;
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({
+      modules: { reservations: true },
+      submit: (rec, n) => n === 1 ? json({ ok: false, error: 'temporarily_unavailable' }, 503) : json({ ok: true, id: 88, duplicate: false }, 201),
+    });
+    const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location }, env);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { ok: true });
+    const out = submitCalls(calls);
+    assert.equal(out.length, 2);
+    assert.equal(out[0].headers.get('idempotency-key'), out[1].headers.get('idempotency-key'), 'retry reuses one idempotency key');
+    assert.equal(out[0].body, out[1].body, 'retry reuses the same body');
+    assert.equal(delays.length, 1);
+    assert.ok(delays[0] >= 250 && delays[0] < 350, 'first retry delay near 250 ms, got ' + delays[0]);
+  }
+
+  // 503 exhausted: 4 calls, same key, 250/750/1500 ms backoff, outage copy.
+  {
+    delays.length = 0;
+    const { env } = envFor(brand.slug, brand.secret);
+    const calls = mockFetch({
+      modules: { reservations: true },
+      submit: () => json({ ok: false, error: 'temporarily_unavailable' }, 503),
+    });
+    const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location }, env);
+    assert.equal(r.status, 503);
+    assert.deepEqual(r.body, { ok: false, error: OUTAGE });
+    const out = submitCalls(calls);
+    assert.equal(out.length, 4);
+    assert.equal(new Set(out.map(c => c.headers.get('idempotency-key'))).size, 1, 'all attempts reuse one idempotency key');
+    assert.equal(delays.length, 3);
+    [250, 750, 1500].forEach((baseDelay, i) => assert.ok(delays[i] >= baseDelay && delays[i] < baseDelay + 100, 'retry ' + (i + 1) + ' delay near ' + baseDelay + ' ms, got ' + delays[i]));
+  }
+
+  // 409 duplicate, 400 validation, 401/403 masked as outage; none retried.
+  {
+    const { env } = envFor(brand.slug, brand.secret);
+    const checks = [
+      [409, '{"ok":false,"error":"already_received"}', 409, ALREADY],
+      [400, '{"ok":false,"error":"invalid_submission"}', 400, CHECK],
+      [401, '{"ok":false,"error":"unauthorized"}', 503, OUTAGE],
+      [403, '{"ok":false,"error":"forbidden"}', 503, OUTAGE],
+    ];
+    for (const [status, body, wantStatus, wantError] of checks) {
+      const calls = mockFetch({ modules: { reservations: true }, submit: () => json(body, status) });
+      const r = await post(brand.slug, brand.locs, '/api/reserve', { ...base, location: brand.location }, env);
+      assert.equal(r.status, wantStatus, 'portal ' + status);
+      assert.deepEqual(r.body, { ok: false, error: wantError }, 'portal ' + status);
+      assert.equal(submitCalls(calls).length, 1, 'portal ' + status + ' is never retried');
+    }
+  }
+}
+
+// Old form-urlencoded posts still parse and submit.
+{
+  const { env } = envFor('feastbuffet', 'feast-secret');
+  const calls = mockFetch({ modules: { reservations: true } });
+  const r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/reserve', {
+    name: 'Pat', phone: '4055550101', email: 'pat@example.com', date: '2030-03-02', time: '18:00',
+    party: '2', location: 'okc', website: '', elapsed: '900',
+  }, env, { form: true });
+  assert.equal(r.status, 200);
+  assert.equal(submitCalls(calls).length, 1);
+  assert.equal(JSON.parse(submitCalls(calls)[0].body).site, 'feastbuffet');
+}
+
+// Catering stays on its own PORTAL route, even while reservations modules are off.
+{
+  const { env, portalCalls } = envFor('feastbuffet', 'feast-secret');
+  const calls = mockFetch({ modules: { reservations: false } });
+  const r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', {
+    name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', guests: '30',
+    notes: 'Buffet', location: 'okc', website: '', elapsed: 900,
+  }, env);
+  assert.equal(r.status, 200);
+  assert.equal(submitCalls(calls).length, 0, 'catering does not call /api/site-submit/v1');
+  const cat = portalCalls.find(c => c.url === 'https://ln-portal/internal/catering');
+  assert.ok(cat, 'catering still goes to /internal/catering');
+  const body = JSON.parse(cat.init.body);
+  assert.equal(body.client, 'feastbuffet');
+  assert.equal(body.name, 'Pat');
+  assert.equal(body.spam, true, 'fast elapsed still flags catering as before');
+}
+
+// Static guards: old DB write/hook removed; production upload keeps secret bindings and verifies the secret.
+{
+  assert.ok(!TPL.includes('/internal/reservation-booked'), 'old reservation hook removed from template');
+  assert.ok(!TPL.includes('INSERT INTO cove_reservations'), 'old personal D1 reservation insert removed');
+  assert.ok(!TPL.includes('env.DB'), 'template no longer touches env.DB');
+  assert.match(UPLOAD_PROD, /keep_bindings:\s*\['secret_text'\]/, 'upload-prod sends keep_bindings for secret_text');
+  assert.ok(UPLOAD_PROD.includes('secret_text:SITE_SUBMIT_SECRET'), 'upload-prod verifies SITE_SUBMIT_SECRET stays live');
+}
+
+fs.rmSync(TMP, { recursive: true, force: true });
+console.log('feast/toc form submit: all checks pass');

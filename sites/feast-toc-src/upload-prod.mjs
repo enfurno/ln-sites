@@ -9,7 +9,8 @@
 //   · the bundle's sha256 must match the metadata (no hand edit after the build);
 //   · the metadata's built_head must equal this checkout's git HEAD, so a dist built before a
 //     merge is refused instead of shipped;
-//   · the upload replaces bindings with the metadata list, never the dashboard's.
+//   · the upload replaces non-secret bindings with the metadata list and keeps secret_text bindings
+//     (keep_bindings), then verifies SITE_SUBMIT_SECRET is still live on the worker.
 // The workflow wrapper is workflow_dispatch only and also requires the client and operator.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,6 +87,7 @@ const summary = {
   bytes: Buffer.byteLength(code),
   built_head: head,
   bindings: meta.bindings.map(b => b.type + ':' + b.name),
+  keep_bindings: ['secret_text'],
 };
 
 if (dryRun) {
@@ -98,7 +100,8 @@ catch (e) { die(e.message + ' — the workflow passes both from repository secre
 
 const script = `async () => {
   const NAME = ${JSON.stringify(target.worker)};
-  const META = ${JSON.stringify({ main_module: 'worker.js', compatibility_date: meta.compatibility_date, bindings: meta.bindings })};
+  const SITE_SECRET_BINDING = 'secret_text:SITE_SUBMIT_SECRET';
+  const META = ${JSON.stringify({ main_module: 'worker.js', compatibility_date: meta.compatibility_date, bindings: meta.bindings, keep_bindings: ['secret_text'] })};
   const CODE = ${JSON.stringify(code)};
   const b = 'P' + Date.now();
   const body = ['--' + b, 'Content-Disposition: form-data; name="metadata"', 'Content-Type: application/json', '', JSON.stringify(META),
@@ -108,9 +111,9 @@ const script = `async () => {
   if (put.success === false) return { ok: false, name: NAME, put };
   const st = (await cloudflare.request({ method: 'GET', path: '/accounts/' + accountId + '/workers/scripts/' + NAME + '/settings' })).result;
   const live = (st.bindings || []).map(x => x.type + ':' + x.name);
-  const want = META.bindings.map(x => x.type + ':' + x.name);
+  const want = META.bindings.map(x => x.type + ':' + x.name).concat([SITE_SECRET_BINDING]);
   const missing = want.filter(w => !live.includes(w));
-  return { ok: true, name: NAME, id: put.result && put.result.id, missing_bindings: missing, compatibility_date: st.compatibility_date };
+  return { ok: true, name: NAME, id: put.result && put.result.id, missing_bindings: missing, live_bindings: live, compatibility_date: st.compatibility_date };
 }`;
 
 let out;
@@ -127,5 +130,6 @@ console.log(JSON.stringify({
   dryRun: false,
   worker: out.name || target.worker,
   scriptId: out.id || null,
+  live_bindings: out.live_bindings || null,
   compatibility_date: out.compatibility_date || null,
 }));
