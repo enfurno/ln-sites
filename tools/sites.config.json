@@ -37,6 +37,10 @@
       {
         "type": "secret_text",
         "name": "BREVO_API_KEY"
+      },
+      {
+        "type": "secret_text",
+        "name": "SITE_SUBMIT_SECRET"
       }
     ],
     "crons": [
