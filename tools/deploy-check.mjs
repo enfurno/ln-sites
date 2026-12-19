@@ -99,7 +99,7 @@ for (const k of Object.keys(CFG).filter(k => k[0] !== '_')) {
     const miss = s.bindings.filter(b => !lb.includes(b.type + ':' + b.name));
     say(!miss.length, 'live bindings ' + (miss.length ? 'missing ' + miss.map(b => b.name).join(', ') : 'all present'));
     const lc = live[s.worker].crons || [];
-    say((s.crons || []).every(c => lc.includes(c)), 'live crons ' + JSON.stringify(lc));
+    say(JSON.stringify((s.crons || []).slice().sort()) === JSON.stringify(lc.slice().sort()), 'live crons ' + JSON.stringify(lc));
   }
 }
 
