@@ -75,7 +75,7 @@ assert.ok(!/CF_BEACON_SHA|integrity=" \+/.test(tpl), 'feast/toc template no long
 assert.match(tpl, /data-cf-beacon=\\'\{?"?token/, 'feast/toc template emits a token-only data-cf-beacon');
 
 // A page silently dropped from the token map would otherwise go unchecked.
-const EXPECTED_PAGES = 35;
+const EXPECTED_PAGES = 37;
 if (checked !== EXPECTED_PAGES) {
   problems.push('checked ' + checked + ' pages, expected ' + EXPECTED_PAGES + ' (a site directory or page is missing)');
 }

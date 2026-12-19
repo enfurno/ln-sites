@@ -50,7 +50,8 @@
     "pages_200": [
       "/",
       "/experience",
-      "/locations"
+      "/locations",
+      "/privacy"
     ],
     "module_pages": {
       "/careers": "applications",
@@ -166,7 +167,8 @@
     "noindex": false,
     "pages_200": [
       "/",
-      "/contact"
+      "/contact",
+      "/privacy"
     ],
     "module_pages": {
       "/careers": "applications",
