@@ -94,20 +94,21 @@ for (const [what, needle] of [['phone', PHONE], ['phone digits', '4055550123'], 
   assert.ok(!builtHtml.includes(needle), 'built HTML must not contain the ' + what + ' (' + needle + ')');
 }
 
-// 4. Run the generated worker. ASSETS serves the built page, PORTAL serves payload + menu.
+// 4. Run the generated worker. ASSETS serves the built page, mocked portal fetch serves payload + menu.
 let portalCalls = [];
-const env = (site, menuData) => ({
-  ASSETS: { fetch: async () => new Response(builtHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) },
-  PORTAL: {
-    fetch: async (url) => {
-      const u = String(url);
-      portalCalls.push(u);
-      if (u.includes('/api/site/')) return site ? new Response(JSON.stringify(site), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
-      if (u.includes('/api/menu/')) return menuData ? new Response(JSON.stringify(menuData), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
-      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-    },
-  },
-});
+const env = (site, menuData) => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    portalCalls.push(u);
+    if (u.includes('/api/site/')) return site ? new Response(JSON.stringify(site), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
+    if (u.includes('/api/menu/')) return menuData ? new Response(JSON.stringify(menuData), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  };
+  return {
+    SITE_SUBMIT_URL: 'https://portal.example',
+    ASSETS: { fetch: async () => new Response(builtHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) },
+  };
+};
 let seq = 0;
 async function serve(site, menuData, pathname = '/') {
   const url = pathToFileURL(path.join(siteDir, 'worker.js')).href + '?case=' + (++seq);

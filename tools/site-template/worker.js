@@ -9,8 +9,8 @@ const LN_SITE = { slug: '__SLUG__', base: 'https://__BASE__' };
 // Deployed sites get this file injected into worker.js between the LN-BRIDGE markers by
 // tools/bridge.mjs; tools/bridge.mjs --check fails when a site block differs from this file.
 //
-// Payload: GET /api/site/<slug> on Mother Sauce through the PORTAL service binding.
-// Until that payload is live, lnBridge falls back to /api/hours/<slug> and adapts it to v1.
+// Payload: GET https://mothersauce.app/api/site/<slug> (base follows env.SITE_SUBMIT_URL), public JSON.
+// If that payload is unavailable, lnBridge falls back to /api/hours/<slug> and adapts it to v1.
 //
 // Rules: served HTML must be right with JS off; data-live="1" marks bridge values;
 // an empty/TBD block is never rendered over hours the payload has; a failed fetch keeps
@@ -103,12 +103,14 @@ export function lnBridgeAdapt(d, slug) {
 // One portal call per slug per 60s; last known good is returned when the portal is down.
 export async function lnBridge(env, slug) {
   const k = String(slug || '');
-  if (!k || !env || !env.PORTAL) return null;
+  if (!k || !env) return null;
+  const base = String(env.SITE_SUBMIT_URL || env.MS_API_BASE || 'https://mothersauce.app').replace(/\/+$/, '');
+  const get = path => fetch(base + path, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(2500) });
   const hit = LNBR_MEMO.get(k), now = Date.now();
   if (hit && now - hit.t < LNBR_TTL) return hit.v;
   let data = null;
   try {
-    const r = await env.PORTAL.fetch('https://ln-portal/api/site/' + encodeURIComponent(k));
+    const r = await get('/api/site/' + encodeURIComponent(k));
     if (r.ok) {
       const j = await r.json();
       if (j && j.v === 1 && Array.isArray(j.locations)) data = j;
@@ -116,7 +118,7 @@ export async function lnBridge(env, slug) {
   } catch (e) { }
   if (!data) {
     try {
-      const r = await env.PORTAL.fetch('https://ln-portal/api/hours/' + encodeURIComponent(k));
+      const r = await get('/api/hours/' + encodeURIComponent(k));
       if (r.ok) {
         const j = await r.json();
         // A valid but empty feed is still a payload (a coming-soon site): adapt it so
@@ -195,12 +197,13 @@ const LNT_TTL = 60000;
 
 async function lntMenu(env, slug) {
   const k = String(slug || '');
-  if (!k || !env || !env.PORTAL) return null;
+  if (!k || !env) return null;
+  const base = String(env.SITE_SUBMIT_URL || 'https://mothersauce.app').replace(/\/+$/, '');
   const hit = LNT_MENU.get(k), now = Date.now();
   if (hit && now - hit.t < LNT_TTL) return hit.v;
   let data = null;
   try {
-    const r = await env.PORTAL.fetch('https://ln-portal/api/menu/' + encodeURIComponent(k));
+    const r = await fetch(base + '/api/menu/' + encodeURIComponent(k), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(2500) });
     if (r.ok) {
       const j = await r.json();
       if (j && Array.isArray(j.categories)) data = j;
