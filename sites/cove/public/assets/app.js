@@ -29,7 +29,7 @@ if(f)f.addEventListener('submit',function(e){e.preventDefault();var fd=new FormD
   var btn=f.querySelector('button');btn.disabled=true;msg.className='msg';msg.textContent='Joining…';
   fetch('/api/subscribe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o)}).then(function(r){return r.json()}).then(function(j){
     if(j.ok){msg.className='msg ok';msg.textContent="You're in! Welcome to Club Cove.";f.reset()}else{msg.className='msg err';msg.textContent=j.error||'Something went wrong.'}
-  }).catch(function(){msg.className='msg err';msg.textContent='Network error. Please try again.'}).finally(function(){btn.disabled=false})});
+  }).catch(function(){msg.className='msg err';msg.textContent='Network error. Please try again.'}).finally(function(){btn.disabled=false})});if(f)f.hidden=false;
 // RESERVATIONS. Hours come live from Mother Sauce via /api/hours (60s cache); the
 // constants below are only the fallback when that feed is unreachable.
 // Slots every 30 min from open to 1 hour before close. Must match worker.js liveTimesFor().
@@ -93,6 +93,7 @@ var rt=document.getElementById('rTime'),rp=document.getElementById('rParty'),big
    if(j.ok){rm.className='msg full ok';rm.textContent="Thanks! We'll call or text to confirm your table.";rf.reset();big.hidden=true;rm.focus()}
    else{rm.className='msg full err';rm.textContent=j.error||'Something went wrong. Please call (405) 265-3331.'}
   }).catch(function(){rm.className='msg full err';rm.textContent='Network error. Please try again or call (405) 265-3331.'}).finally(function(){btn.disabled=false})});
+rf.hidden=false;
 }
 })();
 (function(){var f=document.getElementById('careerForm');if(!f)return;(function(){var ps=f.position,w=document.getElementById('posOtherWrap');if(!ps||!w)return;var po=f.position_other;function t(){var on=ps.value==='Other';w.hidden=!on;po.required=on;if(!on)po.value=''}ps.addEventListener('change',t);ps.addEventListener('ln-options',t);f.addEventListener('reset',function(){setTimeout(t,0)});t()})();var m=document.getElementById('aMsg'),t0=Date.now(),
@@ -117,6 +118,7 @@ var rt=document.getElementById('rTime'),rp=document.getElementById('rParty'),big
    if(j.ok){m.className='msg full ok';m.textContent="Thank you! Your application is in. A Catfish Cove manager will reach out soon.";f.reset();m.focus()}
    else{m.className='msg full err';m.textContent=j.error||'Something went wrong. Please call (405) 265-3331.'}
   }).catch(function(){m.className='msg full err';m.textContent='Network error. Please try again or call (405) 265-3331.'}).finally(function(){b.disabled=false})});
+f.hidden=false;
 })();
 
 // price boxes -> menu tab (works with live or static menu; queues until tabs exist)

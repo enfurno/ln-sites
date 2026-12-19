@@ -264,3 +264,6 @@ a[href^="tel:"]:not(.btn):not(.row){display:inline-block;padding:.6rem 0;margin:
    min-content track inside a ~350px wrap, so the card, 'Call the Cove' and 'Directions'
    ran past the right edge and widened the document. Stack them below 560. */
 @media (max-width:560px){.visit{grid-template-columns:minmax(0,1fr)}.loc,.map{min-width:0}.loc-cta{grid-template-columns:1fr}}
+
+/* JS-off safety: forms wired by JS start hidden; keep the attribute authoritative over display:grid. */
+[hidden]{display:none!important}

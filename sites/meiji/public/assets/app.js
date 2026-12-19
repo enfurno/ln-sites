@@ -16,10 +16,10 @@ const N=innerWidth<860?28:90;for(let i=0;i<N;i++){const p=mk();p.y=Math.random()
 const loop=()=>{x.clearRect(0,0,W,H);x.globalCompositeOperation='lighter';P.forEach((p,i)=>{p.l++;p.y-=p.vy;p.x+=p.vx+Math.sin(p.l/30)*.4;const a=Math.max(0,1-p.l/p.m);x.beginPath();x.fillStyle=`hsla(${p.h},100%,60%,${a})`;x.shadowBlur=innerWidth<860?0:12;x.shadowColor=`hsl(${p.h},100%,55%)`;x.arc(p.x,p.y,p.r,0,7);x.fill();if(a<=0||p.y<-20)P[i]=mk()});requestAnimationFrame(loop)};loop()}
 // menu tabs
 document.querySelectorAll('.menu-tabs button').forEach(bt=>bt.addEventListener('click',()=>{document.querySelectorAll('.menu-tabs button').forEach(z=>z.classList.remove('on'));bt.classList.add('on');document.querySelectorAll('[data-cat]').forEach(s=>s.hidden=s.dataset.cat!==bt.dataset.tab)}));
-document.querySelectorAll('form[data-demo]').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();alert('Test site: this form is not connected yet. It will be connected before launch.')}));
+document.querySelectorAll('form[data-demo]').forEach(f=>{const n=f.previousElementSibling;if(n&&n.classList.contains('notice'))n.hidden=false;f.addEventListener('submit',e=>{e.preventDefault();alert('Test site: this form is not connected yet. It will be connected before launch.')});f.hidden=false});
 })();
 ;(()=>{const f=document.getElementById('club-form');if(!f)return;const t0=Date.now();f.addEventListener('submit',async e=>{e.preventDefault();const m=f.querySelector('.msg'),b=f.querySelector('button[type=submit]');
 if(!f.checkValidity()){m.className='msg err';m.textContent='Please fill in name, a valid email, a location, and check the consent box.';return}
 const d=Object.fromEntries(new FormData(f));d.elapsed=Date.now()-t0;b.disabled=true;m.className='msg';m.textContent='Sending…';
 try{const r=await fetch('/api/club',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Something went wrong');f.reset();m.className='msg ok';m.textContent="You're in! Welcome to the Meiji Loyalty Club. 🔥"}
-catch(err){m.className='msg err';m.textContent=err.message}finally{b.disabled=false}})})();
+catch(err){m.className='msg err';m.textContent=err.message}finally{b.disabled=false}});f.hidden=false;})();
