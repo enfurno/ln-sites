@@ -1,40 +1,14 @@
 // ===== LN form guard v1 (DRAFT, Oct 26 2026) — inlined into each site worker by build.mjs =====
-// 1) Duplicate filter: same site (brand) + same form (table) + same normalized email OR phone + identical normalized fields
-//    + within 2 minutes  ->  answer the normal success, save nothing, alert nothing. Anything different gets through.
-// 2) Timing: honeypot ("website" filled) is still dropped. A too-fast submission (< 2.5 s after page load) is SAVED with
-//    spam=1: no email alert, no Mother Sauce alert, no Brevo sync, until someone marks it "Not spam" in Mother Sauce.
-const FG_WINDOW_SEC = 120, FG_MIN_MS = 2500;
-const fgEmail = v => String(v ?? '').trim().toLowerCase();
-const fgPhone = v => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d };
-const fgText = v => String(v ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+// Timing: honeypot ("website" filled) is still dropped. A too-fast submission (< 2.5 s after page load) is
+// SAVED with spam=1: no email alert, no Mother Sauce alert, no Brevo sync, until someone marks it "Not spam"
+// in Mother Sauce. Duplicate detection now lives in the portal form API; the personal D1 lookup is gone.
+const FG_MIN_MS = 2500;
 // 'honeypot' | 'fast' | 'ok'. strictMissing: a missing/zero elapsed counts as fast (Meiji club already treated it that way).
 function fgTiming(d, strictMissing) {
   if (d && d.website) return 'honeypot';
   const e = Number(d && d.elapsed);
   if (Number.isFinite(e) && e > 0) return e < FG_MIN_MS ? 'fast' : 'ok';
   return strictMissing ? 'fast' : 'ok';
-}
-// Same person = same normalized email (both non-empty) OR same normalized phone (both non-empty).
-function fgSamePerson(a, b) {
-  const ea = fgEmail(a.email), eb = fgEmail(b.email), pa = fgPhone(a.phone), pb = fgPhone(b.phone);
-  return !!((ea && ea === eb) || (pa && pa === pb));
-}
-// Every listed field must match after normalization. Phone/email fields use their own normalizers.
-function fgSameFields(a, b, cols) {
-  return cols.every(c => c === 'phone' ? fgPhone(a[c]) === fgPhone(b[c]) : c === 'email' ? fgEmail(a[c]) === fgEmail(b[c]) : fgText(a[c]) === fgText(b[c]));
-}
-// Looks for an identical submission in the last 2 minutes. `row` holds the values exactly as they would be stored.
-// A normal (not spam) submission only matches normal rows, so a person whose first try was flagged "fast" still gets through.
-// Returns the earlier row's id, or null. Never throws (a failed check must not lose a real request).
-async function fgFindDup(env, o) {
-  try {
-    const cols = o.cols, bw = o.brand == null ? 'brand IS NULL' : 'brand=?', args = o.brand == null ? [] : [o.brand];
-    const tw = o.updatedCol ? `max(created_at,COALESCE(${o.updatedCol},''))` : 'created_at';
-    const sql = `SELECT id,COALESCE(spam,0) spam,${[...new Set(['email', 'phone', ...cols])].join(',')} FROM ${o.table} WHERE ${bw} AND ${tw}>datetime('now','-${FG_WINDOW_SEC} seconds') ORDER BY id DESC LIMIT 50`;
-    const rows = (await env.DB.prepare(sql).bind(...args).all()).results || [];
-    const hit = rows.find(r => (o.spam || !r.spam) && fgSamePerson(r, o.row) && fgSameFields(r, o.row, cols));
-    return hit ? hit.id : null;
-  } catch (e) { console.log('fgFindDup', o.table, String(e)); return null }
 }
 // ===== end LN form guard =====
 
@@ -194,15 +168,65 @@ const lnRealDate=s=>{const v=String(s||'');if(!LN_DATE_RE.test(v))return false;c
 const lnElapsed=d=>{const n=Number(d&&d.elapsed);return Number.isFinite(n)&&n>0?Math.min(n,3600000):0};
 const LIST_ID=3;const LOC_LABEL={'okc-memorial':'OKC – Memorial','midwest-city':'Midwest City'};
 const e164=p=>{const d=(p||'').replace(/\D/g,'');if(d.length===10)return '+1'+d;if(d.length===11&&d[0]==='1')return '+'+d;return ''};
-async function brevoUpsert(env,r){if(!env.BREVO_API_KEY){await env.DB.prepare("UPDATE loyalty_members SET brevo_last_error='no key' WHERE brand='meiji' AND email=?").bind(r.email).run();return false}const parts=(r.name||'').trim().split(/\s+/);
- const attributes={FIRSTNAME:parts[0]||'',LASTNAME:parts.slice(1).join(' '),PREFERRED_LOCATION:LOC_LABEL[r.location]||r.location||''};
- if(r.birthday)attributes.BIRTHDAY=r.birthday;const sms=e164(r.phone);if(sms)attributes.SMS=sms;
- const send=a=>fetch('https://api.brevo.com/v3/contacts',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},body:JSON.stringify({email:r.email,attributes:a,listIds:[LIST_ID],updateEnabled:true})});
- try{let res=await send(attributes);if(!res.ok&&attributes.SMS){delete attributes.SMS;res=await send(attributes)}
-  if(res.ok){await env.DB.prepare("UPDATE loyalty_members SET brevo_synced_at=datetime('now'),brevo_last_error=NULL WHERE brand='meiji' AND email=?").bind(r.email).run();return true}
-  const t=(await res.text()).slice(0,300);await env.DB.prepare("UPDATE loyalty_members SET brevo_last_error=? WHERE brand='meiji' AND email=?").bind(res.status+' '+t,r.email).run();return false}catch(e){await env.DB.prepare("UPDATE loyalty_members SET brevo_last_error=? WHERE brand='meiji' AND email=?").bind('exception '+String(e).slice(0,200),r.email).run();return false}}
-async function retryPending(env,limit=10){const {results}=await env.DB.prepare("SELECT name,email,phone,birthday,location FROM loyalty_members WHERE brand='meiji' AND brevo_synced_at IS NULL AND COALESCE(spam,0)=0 ORDER BY id LIMIT ?").bind(limit).all();for(const r of results)await brevoUpsert(env,r)}
-const __site={async scheduled(ev,env,ctx){ctx.waitUntil(retryPending(env,100))},async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/catering'){if(req.method!=='POST')return new Response(null,{status:405});const __t=await req.text();if(__t.length>8000)return new Response('{}',{status:413});let __b={};try{__b=JSON.parse(__t)}catch(e){}delete __b.spam;{const __tm=fgTiming(__b,false);if(__tm==='honeypot')return new Response('{"ok":true}',{headers:{'content-type':'application/json','cache-control':'no-store'}});if(__tm==='fast')__b.spam=true}__b.client='meiji';__b.ip=req.headers.get('cf-connecting-ip')||'';const __p=await env.PORTAL.fetch('https://ln-portal/internal/catering',{method:'POST',body:JSON.stringify(__b)});const __j=await __p.json().catch(()=>({error:'unavailable'}));delete __j.notice;return new Response(JSON.stringify(__j),{status:__p.status,headers:{'content-type':'application/json','cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}ctx.waitUntil(env.PORTAL.fetch('https://ln-portal/internal/hit',{method:'POST',body:JSON.stringify({host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''})}).catch(()=>{}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(req.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await env.PORTAL.fetch('https://ln-portal/api/hours/meiji')}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});ctx.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const u=new URL(req.url);
+// Mother Sauce portal client helpers over HTTPS (site-events + public reads, never the personal PORTAL binding or D1).
+function lnPortalUrl(env, path) {
+  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
+}
+function lnPortalSignal(ms) {
+  try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
+}
+async function lnPortalGet(env, path, timeoutMs) {
+  return fetch(lnPortalUrl(env, path), { headers: { accept: 'application/json' }, signal: lnPortalSignal(timeoutMs || 2500) });
+}
+// Visit beacon: fire-and-forget, one attempt, 3 s cap, never throws so /api/hit always answers 204.
+async function lnEventsHit(env, payload) {
+  try {
+    await fetch(lnPortalUrl(env, '/api/site-events/v1/hit'), {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+      body: JSON.stringify(payload),
+      signal: lnPortalSignal(3000),
+    });
+  } catch (e) {}
+}
+// Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
+async function lnEventsPost(env, action, payload, timeoutMs) {
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    body: JSON.stringify(payload),
+    signal: lnPortalSignal(timeoutMs || 8000),
+  });
+}
+// Capacity counts for one date (GET /resv-slots). Returns the Response: {used:{"HH:MM":{n,g}}}.
+async function lnEventsSlots(env, date, loc, timeoutMs) {
+  const q = '?date=' + encodeURIComponent(date) + (loc ? '&loc=' + encodeURIComponent(loc) : '');
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/resv-slots' + q), {
+    headers: { accept: 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    signal: lnPortalSignal(timeoutMs || 4000),
+  });
+}
+// Portal bridge over HTTPS; same payload, memo and fallback as the generated lnBridge block.
+async function lnBridgeH(env, slug) {
+  const k = String(slug || '');
+  if (!k) return null;
+  const hit = LNBR_MEMO.get(k), now = Date.now();
+  if (hit && now - hit.t < LNBR_TTL) return hit.v;
+  let data = null;
+  try {
+    const r = await lnPortalGet(env, '/api/site/' + encodeURIComponent(k), 2500);
+    if (r.ok) { const j = await r.json(); if (j && j.v === 1 && Array.isArray(j.locations)) data = j; }
+  } catch (e) { }
+  if (!data) {
+    try {
+      const r = await lnPortalGet(env, '/api/hours/' + encodeURIComponent(k), 2500);
+      if (r.ok) { const j = await r.json(); if (j && (Array.isArray(j.locations) || Array.isArray(j.hours))) data = lnBridgeAdapt(j, k); }
+    } catch (e) { }
+  }
+  if (data) { LNBR_MEMO.set(k, { t: now, v: data }); return data; }
+  return hit ? hit.v : null;
+}
+const __site={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/catering'){if(req.method!=='POST')return new Response(null,{status:405});const __t=await req.text();if(__t.length>8000)return new Response('{}',{status:413});let __b={};try{__b=JSON.parse(__t)}catch(e){}delete __b.spam;{const __tm=fgTiming(__b,false);if(__tm==='honeypot')return new Response('{"ok":true}',{headers:{'content-type':'application/json','cache-control':'no-store'}});if(__tm==='fast')__b.spam=true}__b.client='meiji';__b.ip=req.headers.get('cf-connecting-ip')||'';let __p;try{__p=await lnEventsPost(env,'catering',__b)}catch(e){return new Response(JSON.stringify({error:'unavailable'}),{status:502,headers:{'content-type':'application/json','cache-control':'no-store'}})}const __j=await __p.json().catch(()=>({error:'unavailable'}));delete __j.notice;return new Response(JSON.stringify(__j),{status:__p.status,headers:{'content-type':'application/json','cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}ctx.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(req.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await lnPortalGet(env,'/api/hours/meiji',2500)}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});ctx.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const u=new URL(req.url);
  if(u.pathname==='/api/club'){
   if(req.method!=='POST')return J({ok:false,error:'Method not allowed'},405);
   let d;try{d=await req.json()}catch{return J({ok:false,error:'Bad request'},400)}
@@ -405,22 +429,22 @@ if(L){try{var j=JSON.parse(L.textContent),a=attrs(L),l=lnbrPick(d,a.loc);if(l&&l
 }
 /* LN-BRIDGE:END */
 // Server-side hours: rewrite the location cards before first paint from the bridge payload.
-async function lnBridgeHtml(r,env){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridge(env,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
+async function lnBridgeHtml(r,env){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridgeH(env,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
 
 // LN Client Portal: /api/menu serves the portal menu for future use. The old placeholder /menu page is
 // gone: /menu redirects to /experience until the client supplies a confirmed menu (card meiji-menu-placeholder).
 const __lnInner ={...__site,async fetch(r,e,x){const u=new URL(r.url);
 if(u.pathname==='/menu'||u.pathname==='/menu/'||u.pathname==='/menu.html')return Response.redirect(new URL('/experience'+(u.search||''),u).toString(),301);
-if(u.pathname==='/api/menu'){try{const p=await e.PORTAL.fetch('https://ln-portal/api/menu/meiji');if(p.ok){const d=await p.json();
+if(u.pathname==='/api/menu'){try{const p=await lnPortalGet(e,'/api/menu/meiji',2500);if(p.ok){const d=await p.json();
 d.categories=d.categories.map(c=>({...c,items:c.items.map(i=>i.soldOut?{...i,name:i.name+' (sold out today)'}:i)}));
 return new Response(JSON.stringify(d),{headers:{'content-type':'application/json','cache-control':'no-cache','x-menu-source':'ln-portal'}})}}catch(err){}}
-if(u.pathname==='/api/site'){const d=await lnBridge(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
+if(u.pathname==='/api/site'){const d=await lnBridgeH(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
 if(u.pathname==='/ln-hours.js')return new Response(lnBridgeClient(),{headers:{'content-type':'application/javascript; charset=utf-8','cache-control':'public, max-age=300'}});
 return __site.fetch(r,e,x)}};
 ;const LN_CFG={"biz": "meiji", "base": "https://meiji.loadednacho.com", "phone": "(405) 931-3668", "locs": ["midwest-city", "okc-memorial"], "pages": {"/careers": "applications", "/reservations": "reservations", "/catering": "catering", "/order": "ordering"}, "api": {"/api/apply": "applications", "/api/reserve": "reservations", "/api/catering": "catering", "/api/club": "loyalty", "/api/subscribe": "loyalty"}, "newApi": ["/api/apply", "/api/reserve"]};
 // ===== LN module gate v1 =====
 // Append this to a site Worker whose own handler is renamed: `export default` -> `const __lnInner =`.
-// Needs bindings: ASSETS, PORTAL (service -> ln-portal). DB (LEADS) is needed only if LN_NEW_API is used.
+// Needs bindings: ASSETS and SITE_SUBMIT_SECRET. Public modules are read over HTTPS from Mother Sauce.
 // Config: const LN_CFG = { biz, base, phone, locs:[slug,...], pages:{'/careers':'applications',...}, api:{'/api/apply':'applications',...}, newApi:['/api/apply',...] };
 // Rules: a module is OFF only when the feed explicitly says false. If the feed is unreachable, everything shows (fallback).
 const __LNJ = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -430,7 +454,7 @@ async function lnMods(env, ctx) {
   const key = new Request('https://ln-gate.cache/modules/' + LN_CFG.biz), c = caches.default;
   try { const hit = await c.match(key); if (hit) { const m = await hit.json(); __lnMem = { t: Date.now(), m }; return m } } catch { }
   try {
-    const r = await Promise.race([env.PORTAL.fetch('https://ln-portal/api/modules/' + LN_CFG.biz), new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]);
+    const r = await lnPortalGet(env, '/api/public/modules/' + LN_CFG.biz, 2500);
     if (!r.ok) return null; const m = await r.json(); __lnMem = { t: Date.now(), m };
     ctx.waitUntil(c.put(key, new Response(JSON.stringify(m), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=30' } })).catch(() => { }));
     return m;
@@ -495,13 +519,13 @@ async function lnNewApi(req, env, k, ctx) {
     if (!r.ok) return __LNJ({ ok: false, error: r.error }, r.status || 503);
     return __LNJ({ ok: true });
   }
-  // catering -> Mainframe (same path Meiji uses). CATERING_EMAIL_ENABLED stays false on ln-portal.
-  const p = await env.PORTAL.fetch('https://ln-portal/internal/catering', { method: 'POST', body: JSON.stringify({ client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip, spam: !!__spam }) });
+  // catering -> Mother Sauce site-events API (site bound from the credential).
+  let p; try { p = await lnEventsPost(env, 'catering', { client: LN_CFG.biz, name, phone, email, event_date: __S(b.event_date, 10), event_time: __S(b.event_time, 5), guests: __S(b.guests, 5), service: __S(b.service, 20), notes: __S(b.notes, 2000), location: loc, ip, spam: !!__spam }); } catch (e) { return __LNJ({ error: 'Please try again, or call us.' }, 502); }
   const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice; return __LNJ(j, p.status);
 }
 // ---- blog + sitemap ----
 const __bE = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-async function lnBlogFeed(env, q = '') { try { const r = await env.PORTAL.fetch('https://ln-portal/api/blog/' + LN_CFG.biz + q); return [r.status, await r.json()] } catch { return [0, null] } }
+async function lnBlogFeed(env, q = '') { try { const r = await lnPortalGet(env, '/api/blog/' + LN_CFG.biz + q, 2500); return [r.status, await r.json()] } catch { return [0, null] } }
 async function lnBlog(req, env, u, m) {
   const n = lnNorm(u.pathname);
   if (n === '/blog') return env.ASSETS.fetch(new Request(new URL('/blog/index.html', u), req));
@@ -580,19 +604,25 @@ function slots(r,date,base,p,nw,used){return base.map(function(t){var y=why(r,da
 return{timeOn:timeOn,mn:mn,hhmm:hhmm,t12:t12,now:now,on:on,party:party,bucket:bucket,load:load,slotLen:slotLen,why:why,msg:msg,slots:slots,callAhead:callAhead,callMsg:callMsg,grat:grat,gratMsg:gratMsg}})();
 
 // ===== LN reservation rules: server side (v61 DRAFT, Oct 26 2026). Same LNR code as /assets/ln-resv.js, so form and server agree. =====
-// Rules come from Mother Sauce (/api/forms/<biz>?module=reservations -> config.rules) over the PORTAL binding, cached 30 s.
+// Rules come from Mother Sauce (/api/forms/<biz>?module=reservations -> config.rules) over HTTPS, cached 30 s.
 // Feed unreachable or no rules -> no extra limits (old behaviour). Pacing counts non-declined, non-spam requests for that date (+location).
 const __rrMem = new Map();
 async function lnResvRules(env, loc) {
   const k = loc || '', hit = __rrMem.get(k); if (hit && Date.now() - hit.t < 30000) return hit.r;
   let r = null;
-  try { const p = await Promise.race([env.PORTAL.fetch('https://ln-portal/api/forms/' + LN_CFG.biz + '?module=reservations' + (loc ? '&loc=' + encodeURIComponent(loc) : '')), new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]); if (p.ok) { const j = await p.json(); r = (j && j.config && j.config.rules) || null } else return null } catch { return null }
+  try { const p = await lnPortalGet(env, '/api/forms/' + LN_CFG.biz + '?module=reservations' + (loc ? '&loc=' + encodeURIComponent(loc) : ''), 2500); if (p.ok) { const j = await p.json(); r = (j && j.config && j.config.rules) || null } else return null } catch { return null }
   __rrMem.set(k, { t: Date.now(), r }); return r;
 }
 async function lnResvUsed(env, date, loc) {
-  const multi = LN_CFG.locs.length > 1 || LN_CFG.locs[0] !== '*';
-  const rows = (await env.DB.prepare("SELECT res_time,party_size FROM cove_reservations WHERE brand=? AND res_date=? AND status<>'declined' AND COALESCE(spam,0)=0" + (multi && loc ? ' AND COALESCE(location,?)=?' : '')).bind(...(multi && loc ? [LN_CFG.biz, date, loc, loc] : [LN_CFG.biz, date])).all()).results || [];
-  const u = {}; for (const x of rows) { const t = String(x.res_time || '').slice(0, 5), o = u[t] = u[t] || { n: 0, g: 0 }; o.n++; o.g += Math.max(1, LNR.party(x.party_size)) } return u;
+  // Capacity counts come from the business portal (GET /api/site-events/v1/resv-slots); {used:{"HH:MM":{n,g}}}.
+  try {
+    const r = await lnEventsSlots(env, date, loc, 4000);
+    if (!r.ok) return {};
+    const j = await r.json().catch(() => null), used = j && j.used && typeof j.used === 'object' ? j.used : {};
+    const u = {};
+    for (const k of Object.keys(used)) { const v = used[k] || {}; u[String(k).slice(0, 5)] = { n: Number(v.n) || 0, g: Number(v.g) || 0 }; }
+    return u;
+  } catch (e) { return {}; }
 }
 // GET /api/resv-slots?date=YYYY-MM-DD[&loc=] -> {used:{"HH:MM":{n,g}}} (counts only, no guest data). Used by the form to hide full slots.
 async function lnResvSlotsApi(req, env, ctx) {

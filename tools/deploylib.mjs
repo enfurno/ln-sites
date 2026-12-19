@@ -188,10 +188,10 @@ const meta={main_module:'worker.js',compatibility_date:st.compatibility_date,kee
 if(Array.isArray(st.compatibility_flags)&&st.compatibility_flags.length) meta.compatibility_flags=st.compatibility_flags;
 const b='----F'+Date.now();const body=['--'+b,'Content-Disposition: form-data; name="metadata"','Content-Type: application/json','',JSON.stringify(meta),'--'+b,'Content-Disposition: form-data; name="worker.js"; filename="worker.js"','Content-Type: application/javascript+module','',worker,'--'+b+'--',''].join('\\r\\n');
 const up=await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME,body,contentType:'multipart/form-data; boundary='+b,rawBody:true});
-if(CRONS.length) await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME+'/schedules',body:CRONS.map(cron=>({cron}))});
+await cloudflare.request({method:'PUT',path:A+'/workers/scripts/'+NAME+'/schedules',body:CRONS.map(cron=>({cron}))});
 const st2=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/settings'})).result, live2=st2.bindings.map(b=>b.type+':'+b.name), miss2=REQ.filter(r=>!live2.includes(r.type+':'+r.name));
-const sc=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/schedules'})).result.schedules.map(x=>x.cron), cm=CRONS.filter(c=>!sc.includes(c));
-if(miss2.length||cm.length){ if(prev){ await cloudflare.request({method:'POST',path:A+'/workers/scripts/'+NAME+'/deployments',body:{strategy:'percentage',versions:prev}}); return {ok:false,rolledBack:prev,missing:miss2,missingCrons:cm}; } return {ok:false,missing:miss2,missingCrons:cm,rollback:'no previous version'}; }
+const sc=(await cloudflare.request({method:'GET',path:A+'/workers/scripts/'+NAME+'/schedules'})).result.schedules.map(x=>x.cron), cm=CRONS.filter(c=>!sc.includes(c)), cx=sc.filter(c=>!CRONS.includes(c));
+if(miss2.length||cm.length||cx.length){ if(prev){ await cloudflare.request({method:'POST',path:A+'/workers/scripts/'+NAME+'/deployments',body:{strategy:'percentage',versions:prev}}); return {ok:false,rolledBack:prev,missing:miss2,missingCrons:cm,extraCrons:cx}; } return {ok:false,missing:miss2,missingCrons:cm,extraCrons:cx,rollback:'no previous version'}; }
 return {ok:up.success,prev,run_worker_first:CFG.run_worker_first,next:'node tools/smoke.mjs '+${JSON.stringify(s.key)}}; }`;
 }
 
