@@ -12,8 +12,6 @@ if(!RM&&s.length>1)setInterval(function(){var o=s[i];s.forEach(function(x){x.cla
 // reveal
 var io='IntersectionObserver' in window&&!RM?new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px'}):null;
 document.querySelectorAll('.reveal').forEach(function(el){io?io.observe(el):el.classList.add('in')});
-// placeholder order link
-document.querySelectorAll('[data-order-link]').forEach(function(a){if(a.getAttribute('href')==='#')a.addEventListener('click',function(e){e.preventDefault()})});
 // menu
 var tabs=document.getElementById('tabs'),panel=document.getElementById('panel');
 function esc(t){var d=document.createElement('div');d.textContent=t||'';return d.innerHTML}

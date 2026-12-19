@@ -31,6 +31,7 @@ jobs:
           node tools/bridge.mjs --check
           node tools/submit-client.mjs --check
           node sites/cove/test-hours.mjs
+          node sites/cove/test-ordering.mjs
           node sites/meiji/test-hours.mjs
           node sites/meiji/test-order-links.mjs
           node sites/meiji/test-menu-placeholder.mjs
