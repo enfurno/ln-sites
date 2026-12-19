@@ -156,25 +156,17 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
   const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
   return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
 }
-/* LN-SUBMIT:END */
 
-const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
-const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
-const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;const LOCS=['okc-memorial','midwest-city'];
-const PHONE_RE=/^[0-9+()\-.\s]{7,40}$/;
-const phoneOk=v=>{const s=String(v==null?'':v).trim();if(!s)return true;const d=s.replace(/\D/g,'');return PHONE_RE.test(s)&&d.length>=7&&d.length<=15};
-const LN_DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
-const lnRealDate=s=>{const v=String(s||'');if(!LN_DATE_RE.test(v))return false;const t=Date.parse(v+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===v};
-const lnElapsed=d=>{const n=Number(d&&d.elapsed);return Number.isFinite(n)&&n>0?Math.min(n,3600000):0};
-const LIST_ID=3;const LOC_LABEL={'okc-memorial':'OKC – Memorial','midwest-city':'Midwest City'};
-const e164=p=>{const d=(p||'').replace(/\D/g,'');if(d.length===10)return '+1'+d;if(d.length===11&&d[0]==='1')return '+'+d;return ''};
-// Mother Sauce portal client helpers over HTTPS (site-events + public reads, never the personal PORTAL binding or D1).
+// ---- Shared portal client for public reads, visits and site events ----
+// Same base and per-site SITE_SUBMIT_SECRET as the form client. The secret names the site server-side;
+// these calls never use the personal ln-portal binding or personal D1.
 function lnPortalUrl(env, path) {
   return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
 }
 function lnPortalSignal(ms) {
   try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
 }
+// Public reads (site, hours, menu, blog, forms, public modules): no secret, short timeout.
 async function lnPortalGet(env, path, timeoutMs) {
   return fetch(lnPortalUrl(env, path), { headers: { accept: 'application/json' }, signal: lnPortalSignal(timeoutMs || 2500) });
 }
@@ -191,7 +183,7 @@ async function lnEventsHit(env, payload) {
 }
 // Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
 // No deadline by default: the portal saves catering before PDF/email, so cutting the request short can
-// report failure for a request that was already stored.
+// report failure for a request that was already stored. Pass timeoutMs only for bounded checks.
 async function lnEventsPost(env, action, payload, timeoutMs) {
   const init = {
     method: 'POST',
@@ -209,26 +201,18 @@ async function lnEventsSlots(env, date, loc, timeoutMs) {
     signal: lnPortalSignal(timeoutMs || 4000),
   });
 }
-// Portal bridge over HTTPS; same payload, memo and fallback as the generated lnBridge block.
-async function lnBridgeH(env, slug) {
-  const k = String(slug || '');
-  if (!k) return null;
-  const hit = LNBR_MEMO.get(k), now = Date.now();
-  if (hit && now - hit.t < LNBR_TTL) return hit.v;
-  let data = null;
-  try {
-    const r = await lnPortalGet(env, '/api/site/' + encodeURIComponent(k), 2500);
-    if (r.ok) { const j = await r.json(); if (j && j.v === 1 && Array.isArray(j.locations)) data = j; }
-  } catch (e) { }
-  if (!data) {
-    try {
-      const r = await lnPortalGet(env, '/api/hours/' + encodeURIComponent(k), 2500);
-      if (r.ok) { const j = await r.json(); if (j && (Array.isArray(j.locations) || Array.isArray(j.hours))) data = lnBridgeAdapt(j, k); }
-    } catch (e) { }
-  }
-  if (data) { LNBR_MEMO.set(k, { t: now, v: data }); return data; }
-  return hit ? hit.v : null;
-}
+/* LN-SUBMIT:END */
+
+const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
+const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;const LOCS=['okc-memorial','midwest-city'];
+const PHONE_RE=/^[0-9+()\-.\s]{7,40}$/;
+const phoneOk=v=>{const s=String(v==null?'':v).trim();if(!s)return true;const d=s.replace(/\D/g,'');return PHONE_RE.test(s)&&d.length>=7&&d.length<=15};
+const LN_DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
+const lnRealDate=s=>{const v=String(s||'');if(!LN_DATE_RE.test(v))return false;const t=Date.parse(v+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===v};
+const lnElapsed=d=>{const n=Number(d&&d.elapsed);return Number.isFinite(n)&&n>0?Math.min(n,3600000):0};
+const LIST_ID=3;const LOC_LABEL={'okc-memorial':'OKC – Memorial','midwest-city':'Midwest City'};
+const e164=p=>{const d=(p||'').replace(/\D/g,'');if(d.length===10)return '+1'+d;if(d.length===11&&d[0]==='1')return '+'+d;return ''};
 const __site={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/catering'){if(req.method!=='POST')return new Response(null,{status:405});const __t=await req.text();if(__t.length>8000)return new Response('{}',{status:413});let __b={};try{__b=JSON.parse(__t)}catch(e){}if(!__b||typeof __b!=='object'||Array.isArray(__b))return new Response(JSON.stringify({ok:false,error:'Bad request'}),{status:400,headers:{'content-type':'application/json','cache-control':'no-store'}});delete __b.spam;{const __tm=fgTiming(__b,false);if(__tm==='honeypot')return new Response('{"ok":true}',{headers:{'content-type':'application/json','cache-control':'no-store'}});if(__tm==='fast')__b.spam=true}__b.client='meiji';__b.ip=req.headers.get('cf-connecting-ip')||'';let __p;try{__p=await lnEventsPost(env,'catering',__b)}catch(e){return new Response(JSON.stringify({error:'unavailable'}),{status:502,headers:{'content-type':'application/json','cache-control':'no-store'}})}const __j=await __p.json().catch(()=>({error:'unavailable'}));delete __j.notice;return new Response(JSON.stringify(__j),{status:__p.status,headers:{'content-type':'application/json','cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}if(!d||typeof d!=='object'||Array.isArray(d))d={};ctx.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}if(new URL(req.url).pathname==='/api/hours'){const __c=caches.default,__k=new Request('https://'+new URL(req.url).hostname+'/api/hours?v=1');let __r=await __c.match(__k);if(!__r){let __p=null;try{__p=await lnPortalGet(env,'/api/hours/meiji',2500)}catch(e){}if(!__p||!__p.ok)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});__r=new Response(await __p.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});ctx.waitUntil(__c.put(__k,__r.clone()))}return new Response(await __r.text(),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}const u=new URL(req.url);
  if(u.pathname==='/api/club'){
   if(req.method!=='POST')return J({ok:false,error:'Method not allowed'},405);
@@ -252,8 +236,8 @@ const __site={async fetch(req,env,ctx){if(new URL(req.url).pathname==='/api/cate
 // Deployed sites get this file injected into worker.js between the LN-BRIDGE markers by
 // tools/bridge.mjs; tools/bridge.mjs --check fails when a site block differs from this file.
 //
-// Payload: GET /api/site/<slug> on Mother Sauce through the PORTAL service binding.
-// Until that payload is live, lnBridge falls back to /api/hours/<slug> and adapts it to v1.
+// Payload: GET https://mothersauce.app/api/site/<slug> (base follows env.SITE_SUBMIT_URL), public JSON.
+// If that payload is unavailable, lnBridge falls back to /api/hours/<slug> and adapts it to v1.
 //
 // Rules: served HTML must be right with JS off; data-live="1" marks bridge values;
 // an empty/TBD block is never rendered over hours the payload has; a failed fetch keeps
@@ -346,12 +330,14 @@ export function lnBridgeAdapt(d, slug) {
 // One portal call per slug per 60s; last known good is returned when the portal is down.
 export async function lnBridge(env, slug) {
   const k = String(slug || '');
-  if (!k || !env || !env.PORTAL) return null;
+  if (!k || !env) return null;
+  const base = String(env.SITE_SUBMIT_URL || 'https://mothersauce.app').replace(/\/+$/, '');
+  const get = path => fetch(base + path, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(2500) });
   const hit = LNBR_MEMO.get(k), now = Date.now();
   if (hit && now - hit.t < LNBR_TTL) return hit.v;
   let data = null;
   try {
-    const r = await env.PORTAL.fetch('https://ln-portal/api/site/' + encodeURIComponent(k));
+    const r = await get('/api/site/' + encodeURIComponent(k));
     if (r.ok) {
       const j = await r.json();
       if (j && j.v === 1 && Array.isArray(j.locations)) data = j;
@@ -359,7 +345,7 @@ export async function lnBridge(env, slug) {
   } catch (e) { }
   if (!data) {
     try {
-      const r = await env.PORTAL.fetch('https://ln-portal/api/hours/' + encodeURIComponent(k));
+      const r = await get('/api/hours/' + encodeURIComponent(k));
       if (r.ok) {
         const j = await r.json();
         // A valid but empty feed is still a payload (a coming-soon site): adapt it so
@@ -432,7 +418,7 @@ if(L){try{var j=JSON.parse(L.textContent),a=attrs(L),l=lnbrPick(d,a.loc);if(l&&l
 }
 /* LN-BRIDGE:END */
 // Server-side hours: rewrite the location cards before first paint from the bridge payload.
-async function lnBridgeHtml(r,env){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridgeH(env,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
+async function lnBridgeHtml(r,env){const ct=r.headers.get('content-type')||'';if(!ct.includes('text/html')||!r.body)return r;const html=await r.text();if(!html.includes('data-ln-hours'))return new Response(html,r);const d=await lnBridge(env,LN_CFG.biz);if(!d)return new Response(html,r);return new Response(lnBridgeRender(html,d,{slug:LN_CFG.biz}),{status:r.status,statusText:r.statusText,headers:r.headers})}
 
 // LN Client Portal: /api/menu serves the portal menu for future use. The old placeholder /menu page is
 // gone: /menu redirects to /experience until the client supplies a confirmed menu (card meiji-menu-placeholder).
@@ -440,8 +426,8 @@ const __lnInner ={...__site,async fetch(r,e,x){const u=new URL(r.url);
 if(u.pathname==='/menu'||u.pathname==='/menu/'||u.pathname==='/menu.html')return Response.redirect(new URL('/experience'+(u.search||''),u).toString(),301);
 if(u.pathname==='/api/menu'){try{const p=await lnPortalGet(e,'/api/menu/meiji',2500);if(p.ok){const d=await p.json();
 d.categories=d.categories.map(c=>({...c,items:c.items.map(i=>i.soldOut?{...i,name:i.name+' (sold out today)'}:i)}));
-return new Response(JSON.stringify(d),{headers:{'content-type':'application/json','cache-control':'no-cache','x-menu-source':'ln-portal'}})}}catch(err){}}
-if(u.pathname==='/api/site'){const d=await lnBridgeH(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
+return new Response(JSON.stringify(d),{headers:{'content-type':'application/json','cache-control':'no-cache','x-menu-source':'mothersauce'}})}}catch(err){}}
+if(u.pathname==='/api/site'){const d=await lnBridge(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
 if(u.pathname==='/ln-hours.js')return new Response(lnBridgeClient(),{headers:{'content-type':'application/javascript; charset=utf-8','cache-control':'public, max-age=300'}});
 return __site.fetch(r,e,x)}};
 ;const LN_CFG={"biz": "meiji", "base": "https://meiji.loadednacho.com", "phone": "(405) 931-3668", "locs": ["midwest-city", "okc-memorial"], "pages": {"/careers": "applications", "/reservations": "reservations", "/catering": "catering", "/order": "ordering"}, "api": {"/api/apply": "applications", "/api/reserve": "reservations", "/api/catering": "catering", "/api/club": "loyalty", "/api/subscribe": "loyalty"}, "newApi": ["/api/apply", "/api/reserve"]};
@@ -638,7 +624,7 @@ async function lnResvSlotsApi(req, env, ctx) {
 // ===== end LN reservation rules =====
 
 // ---- LN security headers (Oct 26, 2026) ----
-const __LN_SEC = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self' https://mothersauce.app https://portal.loadednacho.com", 'referrer-policy': 'strict-origin-when-cross-origin' };
+const __LN_SEC = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self' https://mothersauce.app", 'referrer-policy': 'strict-origin-when-cross-origin' };
 function __lnSec(r) { if (!r || r.webSocket || r.status === 101) return r; let o = r; try { for (const [k, v] of Object.entries(__LN_SEC)) o.headers.set(k, v) } catch { o = new Response(r.body, r); for (const [k, v] of Object.entries(__LN_SEC)) o.headers.set(k, v) } return o }
 // ---- LN Turnstile check (Oct 26, 2026, t616u; soft mode t658s2403) ----
 // Public form POSTs send a Cloudflare Turnstile token in header x-ln-ts. SOFT: a real submission is NEVER dropped for a missing

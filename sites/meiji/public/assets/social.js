@@ -1,5 +1,5 @@
 /* SOCIAL LINKS (Meiji) v2: links come from Mother Sauce (Settings > Social links) via
-   https://portal.loadednacho.com/api/social/meiji. Only filled-in links get a button.
+   https://mothersauce.app/api/social/meiji. Only filled-in links get a button.
    If Mother Sauce can't be reached, FALLBACK below is used (current hardcoded list). */
 window.SOCIAL_LINKS = [
   { id: "facebook", label: "Facebook", url: "#" },
@@ -17,6 +17,6 @@ a.href=s.url||"#";a.target="_blank";a.rel="noopener noreferrer";a.className="soc
 a.setAttribute("aria-label",s.label+(ph?" (coming soon)":" (Meiji)"));a.title=ph?"Coming soon":s.label;if(ph)a.addEventListener("click",function(e){e.preventDefault()});
 a.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="'+P[s.id]+'"/></svg>';el.appendChild(a)});el.hidden=!el.children.length;var col=el.parentElement&&el.parentElement.closest('div');if(col&&col.querySelector('h2,h3,h4,h5'))col.hidden=!el.children.length})}
 var done=false,fb=function(){if(!done){done=true;render(window.SOCIAL_LINKS)}};var t=setTimeout(fb,3000);
-try{fetch("https://portal.loadednacho.com/api/social/meiji",{cache:"no-cache"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){if(done)return;clearTimeout(t);done=true;var L=(d&&d.links)||{};
+try{fetch("https://mothersauce.app/api/social/meiji",{cache:"no-cache"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){if(done)return;clearTimeout(t);done=true;var L=(d&&d.links)||{};
 render(ORDER.filter(function(k){return /^https:\/\//.test(L[k]||"")}).map(function(k){return{id:k,label:LABELS[k],url:L[k]}}))}).catch(function(){clearTimeout(t);fb()})}catch(e){fb()}
 })();

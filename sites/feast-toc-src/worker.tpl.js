@@ -231,6 +231,51 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
   const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
   return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
 }
+
+// ---- Shared portal client for public reads, visits and site events ----
+// Same base and per-site SITE_SUBMIT_SECRET as the form client. The secret names the site server-side;
+// these calls never use the personal ln-portal binding or personal D1.
+function lnPortalUrl(env, path) {
+  return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
+}
+function lnPortalSignal(ms) {
+  try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
+}
+// Public reads (site, hours, menu, blog, forms, public modules): no secret, short timeout.
+async function lnPortalGet(env, path, timeoutMs) {
+  return fetch(lnPortalUrl(env, path), { headers: { accept: 'application/json' }, signal: lnPortalSignal(timeoutMs || 2500) });
+}
+// Visit beacon: fire-and-forget, one attempt, 3 s cap, never throws so /api/hit always answers 204.
+async function lnEventsHit(env, payload) {
+  try {
+    await fetch(lnPortalUrl(env, '/api/site-events/v1/hit'), {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+      body: JSON.stringify(payload),
+      signal: lnPortalSignal(3000),
+    });
+  } catch (e) {}
+}
+// Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
+// No deadline by default: the portal saves catering before PDF/email, so cutting the request short can
+// report failure for a request that was already stored. Pass timeoutMs only for bounded checks.
+async function lnEventsPost(env, action, payload, timeoutMs) {
+  const init = {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    body: JSON.stringify(payload),
+  };
+  if (timeoutMs) init.signal = lnPortalSignal(timeoutMs);
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), init);
+}
+// Capacity counts for one date (GET /resv-slots). Returns the Response: {used:{"HH:MM":{n,g}}}.
+async function lnEventsSlots(env, date, loc, timeoutMs) {
+  const q = '?date=' + encodeURIComponent(date) + (loc ? '&loc=' + encodeURIComponent(loc) : '');
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/resv-slots' + q), {
+    headers: { accept: 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    signal: lnPortalSignal(timeoutMs || 4000),
+  });
+}
 /* LN-SUBMIT:END */
 const LOCS = Array.isArray(CFG.locs) ? CFG.locs : [];
 const __EM = /^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;

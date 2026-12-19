@@ -360,4 +360,17 @@ const contact = {
   assert.equal(calls.length, 1);
 }
 
+// JSON null and arrays normalize to {} so /api/hit still answers 204.
+{
+  const calls = mock(() => new Response(null, { status: 204 }));
+  const tasks = [];
+  for (const body of ['null', '[]']) {
+    const res = await worker.fetch(new Request('https://loadednacho.com/api/hit', { method: 'POST', headers: { 'content-type': 'application/json' }, body }), envFor(), { waitUntil(p) { tasks.push(Promise.resolve(p)); } });
+    assert.equal(res.status, 204);
+  }
+  await Promise.all(tasks);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(c => JSON.parse(c.body).path === '/'));
+}
+
 console.log('loadednacho submit client: all checks pass');

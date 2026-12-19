@@ -1,7 +1,7 @@
-/* LN blog v1 (DRAFT). Renders /blog and /blog/<slug> from Mother Sauce: https://portal.loadednacho.com/api/blog/<biz>.
+/* LN blog v1 (DRAFT). Renders /blog and /blog/<slug> from Mother Sauce: https://mothersauce.app/api/blog/<biz>.
    Needs #ln-main and window.LN_MOD.biz. The site Worker also fills in the <title>, meta and Open Graph tags on the server for SEO. */
 (function(){var el=document.getElementById('ln-main'),C={biz:el&&el.getAttribute('data-biz')};if(!el||!C.biz)return;
-var F=(window.LN_BLOG_FEED||'https://portal.loadednacho.com/api/blog/')+C.biz,e=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+var F=(window.LN_BLOG_FEED||'https://mothersauce.app/api/blog/')+C.biz,e=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
 var d=function(t){return new Date(t).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'America/Chicago'})};
 var m=location.pathname.match(/^\/blog\/([a-z0-9-]+)\/?$/),one=m&&m[1]!=='index'?m[1]:null;
 var empty=function(h,p){el.innerHTML='<div class="ln-off" role="status"><h2>'+h+'</h2><p>'+p+'</p><p><a class="btn btn-red" href="/blog">All posts</a></p></div>'};
