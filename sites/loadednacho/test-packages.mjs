@@ -70,7 +70,7 @@ for (const id of ['services', 'work', 'process', 'about', 'contact']) {
 }
 
 // Styles: version bumped, responsive stacks and light theme present.
-assert.match(html, /\/assets\/style\.css\?v=54/, 'style.css cache version bumped');
+assert.match(html, /\/assets\/style\.css\?v=55/, 'style.css cache version bumped');
 assert.match(css, /\.pkgs-three\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
 assert.match(css, /@media \(max-width:900px\)\{\.pkgs-three\{grid-template-columns:1fr\}\.pkgs-two\{grid-template-columns:1fr\}\}/);
 assert.match(css, /\[data-theme=light\] \.pkg\{/);
