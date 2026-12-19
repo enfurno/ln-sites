@@ -405,6 +405,7 @@ async function lnNewApi(req, env, k, ctx) {
     const res_date = typeof b.date === 'string' ? b.date.trim() : '', res_time = typeof b.time === 'string' ? b.time.trim() : '';
     if (!__lnRealDate(res_date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(res_time)) return __LNJ({ ok: false, error: 'Pick a date and time.' }, 400);
     const party = b.party == null ? '' : String(b.party).trim();
+    if (party === '13+') return __LNJ({ ok: false, error: 'For parties of 13 or more, please call us.' }, 400);
     if (!(party === '21+' || (/^\d{1,2}$/.test(party) && Number(party) >= 1 && Number(party) <= 50))) return __LNJ({ ok: false, error: 'Please choose a valid party size.' }, 400);
     const occ = typeof b.occasion === 'string' ? b.occasion.trim() : '', nraw = typeof b.notes === 'string' ? b.notes.trim() : '';
     const notes = __S([occ, nraw].filter(Boolean).join(' | '), 1000);

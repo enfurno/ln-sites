@@ -308,7 +308,7 @@ const reserve = {
   assert.equal(calls.length, before);
 }
 
-// Reserve: party 1..50 and 21+ accepted as strings; form value 13+ is not accepted by the portal validator.
+// Reserve: party 1..50 and 21+ accepted as strings; form value 13+ gets the explicit call-us copy.
 {
   const { env } = envFor();
   const calls = mock(() => new Response('{"ok":true}', { status: 201 }));
@@ -317,9 +317,12 @@ const reserve = {
     assert.equal(r.status, 200, String(party));
     assert.equal(JSON.parse(calls[calls.length - 1].body).data.party_size, String(party));
   }
+  let r = await submit('/api/reserve', { ...reserve, party: '13+' }, env);
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.body, { ok: false, error: 'For parties of 13 or more, please call us.' });
   const before = calls.length;
-  for (const party of ['0', '51', '13+', '4x', '', undefined]) {
-    const r = await submit('/api/reserve', { ...reserve, party }, env);
+  for (const party of ['0', '51', '4x', '', undefined]) {
+    r = await submit('/api/reserve', { ...reserve, party }, env);
     assert.equal(r.status, 400, String(party));
     assert.deepEqual(r.body, { ok: false, error: 'Please choose a valid party size.' }, String(party));
   }
