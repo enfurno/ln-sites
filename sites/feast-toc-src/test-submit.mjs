@@ -27,7 +27,8 @@ async function freshWorker(slug, locs) {
     .replace('__CFG__', JSON.stringify(cfg))
     .replace('__IMG__', '{}')
     .replace('__PVBANNER__', '')
-    .replaceAll('__PVH__', '0px');
+    .replaceAll('__PVH__', '0px')
+    .replace('__INDEXABLE__', 'true');
   const file = path.join(TMP, 'w' + (++seq) + '.mjs');
   fs.writeFileSync(file, src);
   return (await import(pathToFileURL(file).href)).default;
