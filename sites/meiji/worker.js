@@ -331,7 +331,7 @@ export function lnBridgeAdapt(d, slug) {
 export async function lnBridge(env, slug) {
   const k = String(slug || '');
   if (!k || !env) return null;
-  const base = String(env.SITE_SUBMIT_URL || env.MS_API_BASE || 'https://mothersauce.app').replace(/\/+$/, '');
+  const base = String(env.SITE_SUBMIT_URL || 'https://mothersauce.app').replace(/\/+$/, '');
   const get = path => fetch(base + path, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(2500) });
   const hit = LNBR_MEMO.get(k), now = Date.now();
   if (hit && now - hit.t < LNBR_TTL) return hit.v;

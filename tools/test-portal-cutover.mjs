@@ -14,16 +14,22 @@ const WORKERS = [
   'sites/canrocks/worker.js',
 ];
 const BAD_CODE = [
-  [/\benv\.PORTAL\b/, 'env.PORTAL binding call'],
-  [/\benv\.DB\b/, 'env.DB personal D1 call'],
+  [/\.PORTAL\b/, 'PORTAL binding access'],
+  [/\.DB\b/, 'personal D1 DB access'],
   [/https:\/\/ln-portal\//, 'personal ln-portal URL'],
 ];
+// Generated shared blocks are verified separately below; assertions about handlers read the code
+// that remains, so a handler that stops calling the HTTPS helper cannot pass on the block's URL.
+const stripBlocks = src => src
+  .replace(/\/\* LN-SUBMIT:START[\s\S]*?LN-SUBMIT:END\s*\*\//, '')
+  .replace(/\/\* LN-BRIDGE:START[\s\S]*?LN-BRIDGE:END\s*\*\//, '');
 
 for (const rel of WORKERS) {
   const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-  for (const [re, what] of BAD_CODE) assert.ok(!re.test(src), rel + ' still has ' + what);
-  assert.ok(src.includes('/api/site-events/v1/hit'), rel + ' visits use the site-events API');
-  if (rel !== 'sites/loadednacho/worker.js') assert.ok(src.includes('/api/public/modules/'), rel + ' module gate reads the public modules route');
+  const code = stripBlocks(src);
+  for (const [re, what] of BAD_CODE) assert.ok(!re.test(code), rel + ' still has ' + what);
+  assert.ok(code.includes('lnEventsHit('), rel + ' hit handler calls the HTTPS beacon helper');
+  if (rel !== 'sites/loadednacho/worker.js') assert.ok(code.includes('/api/public/modules/'), rel + ' module gate reads the public modules route');
 }
 
 // Browser assets and pages under the four deployed sites must not point at the old portal host.
