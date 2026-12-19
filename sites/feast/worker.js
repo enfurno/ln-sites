@@ -302,11 +302,13 @@ ${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
 <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="sq msub" type="submit">Request a table</button>
 <p class="mmsg" role="status" aria-live="polite"></p></form>`;
-const CAT_FORM = `<form class="mform" data-ln-form="/api/catering" action="/api/catering" method="post">
+const catForm = locSlug => `<form class="mform" data-ln-form="/api/catering" action="/api/catering" method="post">
 <span class="mfh">Request catering</span>
+<input type="hidden" name="location" value="${esc(locSlug || '')}">
 <div class="r2">${fld('name', 'Name', 'text', ' required autocomplete="name" maxlength="80"')}${fld('phone', 'Phone', 'tel', ' required autocomplete="tel" maxlength="30"')}</div>
 ${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
 <div class="r2">${fld('event_date', 'Event date', 'date', ' required')}${fld('guests', 'Guests', 'number', ' min="10" max="1000" required inputmode="numeric"')}</div>
+<div class="mf"><label for="m-service">Service</label><select id="m-service" name="service" required><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></div>
 <label for="m-notes">Menu ideas, allergies, anything else</label><textarea id="m-notes" name="notes" rows="2" maxlength="2000"></textarea>
 <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="sq msub" type="submit">Send request</button>
@@ -318,7 +320,7 @@ const MOD_CSS = `.mod .mform{display:grid;gap:10px;margin-top:14px;max-width:640
 .mod .mform .mf{display:block;min-width:0}
 .mod .mform .mfh{font:700 13px/1.2 'Space Grotesk',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--acc,currentColor)}
 .mod .mform label{display:block;margin:0 0 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
-.mod .mform input,.mod .mform textarea{width:100%;min-height:42px;padding:10px 12px;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,currentColor);border-radius:4px}
+.mod .mform input,.mod .mform select,.mod .mform textarea{width:100%;min-height:42px;padding:10px 12px;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--line,currentColor);border-radius:4px}
 .mod .mform textarea{min-height:76px}
 .mod .mform .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 .mod .mform .msub{justify-self:start;margin-top:4px}
@@ -394,7 +396,7 @@ function page(url, d) {
     // nothing rather than a dead row.
     const on = m.key === 'ordering' ? !!(m.st.on && url)
       : (m.key === 'careers' || m.key === 'reservations' || m.key === 'catering') ? !!m.st.on : false;
-    return { ...m, on, url, form: (m.key === 'reservations' ? resForm(loc ? loc.slug : (LOCS[0] || '')) : m.key === 'catering' ? CAT_FORM : null),
+    return { ...m, on, url, form: (m.key === 'reservations' ? resForm(loc ? loc.slug : (LOCS[0] || '')) : m.key === 'catering' ? catForm(loc ? loc.slug : (LOCS[0] || '')) : null),
       soonLabel: m.soon,
       extra: m.key === 'careers' && jobsOn ? `<ul class="jobs">${jobs.jobs.slice(0, 6).map(j => `<li>${esc(j.title || j.name || 'Open role')}</li>`).join('')}</ul>` : '' };
   });
@@ -1673,7 +1675,10 @@ export default {
       const ip = req.headers.get('cf-connecting-ip') || '';
       if (url.pathname === '/api/catering') {
         if (!name || phone.replace(/\D/g, '').length < 10) return J({ ok: false, error: 'Please add your name and a phone number we can call or text.' }, 400);
-        let p; try { p = await lnEventsPost(env, 'catering', { client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), notes: S(b.notes, 2000), location: loc, ip, spam: fast }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
+        const service = S(b.service, 20);
+        if (!['pickup', 'delivery'].includes(service)) return J({ ok: false, error: 'Please choose pickup or delivery.' }, 400);
+        if (!loc || (LOCS.length && !LOCS.includes(loc))) return J({ ok: false, error: 'Please choose a location.' }, 400);
+        let p; try { p = await lnEventsPost(env, 'catering', { client: CFG.slug, name, phone, email, event_date: S(b.event_date, 10), guests: S(b.guests, 5), service, notes: S(b.notes, 2000), location: loc, ip, spam: fast }); } catch (e) { return J({ ok: false, error: 'Please try again, or call us.' }, 502); }
         const j = await p.json().catch(() => ({ error: 'unavailable' })); delete j.notice;
         return J(j, p.status);
       }

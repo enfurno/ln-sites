@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+execFileSync(process.execPath, ['build.mjs'], { cwd: HERE, stdio: 'pipe' });
 
 globalThis.caches ??= { default: { match: async () => null, put: async () => {} } };
 const delays = [];
@@ -20,6 +23,11 @@ const TPL = fs.readFileSync(new URL('./worker.tpl.js', import.meta.url), 'utf8')
 const UPLOAD_PROD = fs.readFileSync(new URL('./upload-prod.mjs', import.meta.url), 'utf8');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ln-feast-toc-test-'));
 let seq = 0;
+
+async function realWorker(slug) {
+  const name = slug === 'feastbuffet' ? 'feast-loadednacho' : 'tasteofchina-loadednacho';
+  return (await import(pathToFileURL(path.join(HERE, 'dist', name + '.js')).href + '?real=' + Math.random())).default;
+}
 
 async function freshWorker(slug, locs) {
   const cfg = { slug, locs, name: slug };
@@ -47,9 +55,11 @@ function mockFetch({ modules, submit } = {}) {
     const rec = { url: String(url), method: init.method || 'GET', headers: new Headers(init.headers || {}), body: init.body, signal: init.signal };
     calls.push(rec);
     if (rec.url.startsWith('https://mothersauce.app/api/public/modules/')) return json(modules ?? { reservations: true });
+    { const m = rec.url.match(/\/api\/hours\/(feastbuffet|tasteofchina)$/); if (m) return json(HOURS[m[1]]); }
     if (rec.url === 'https://portal.example/api/site-events/v1/catering') {
       const body = JSON.parse(rec.body);
-      if (CFG_LOCS_OK && !CFG_LOCS_OK.includes(body.location)) return json({ ok: false, error: 'Pick an open location.' }, 400);
+      if (!CFG_LOCS_OK || !CFG_LOCS_OK.includes(body.location)) return json({ ok: false, error: 'Pick an open location.' }, 400);
+      if (!['pickup', 'delivery'].includes(body.service)) return json({ ok: false, error: 'Pick pickup or delivery.' }, 400);
       return json({ ok: true, id: 5 });
     }
     if (rec.url.startsWith('https://portal.example/api/site-submit/v1/')) {
@@ -61,6 +71,10 @@ function mockFetch({ modules, submit } = {}) {
   return calls;
 }
 let CFG_LOCS_OK = null;
+const HOURS = {
+  feastbuffet: { client: 'Feast Buffet', locations: [{ slug: 'okc', name: 'Oklahoma City', status: 'open', address: '6512 NW Expressway, Oklahoma City, OK 73132', phone: '(405) 603-8668' }, { slug: 'midwest-city', name: 'Midwest City', status: 'open', address: '5807 SE 15th St, Midwest City, OK 73110', phone: '(405) 931-2879' }] },
+  tasteofchina: { client: 'Taste of China', locations: [{ slug: 'okc', name: 'Oklahoma City', status: 'open', address: '1234 S Western Ave, Oklahoma City, OK 73109', phone: '(405) 555-0100' }] },
+};
 
 const submitCalls = calls => calls.filter(c => c.url.startsWith('https://portal.example/api/site-submit/'));
 
@@ -307,7 +321,7 @@ for (const brand of brands) {
   const calls = mockFetch({ modules: { reservations: false } });
   const r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', {
     name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', guests: '30',
-    notes: 'Buffet', location: 'okc', website: '', elapsed: 900,
+    notes: 'Buffet', location: 'okc', service: 'pickup', website: '', elapsed: 900,
   }, env);
   assert.equal(r.status, 200);
   assert.equal(submitCalls(calls).length, 0, 'catering does not call /api/site-submit/v1');
@@ -319,7 +333,91 @@ for (const brand of brands) {
   assert.equal(body.client, 'feastbuffet');
   assert.equal(body.name, 'Pat');
   assert.equal(body.location, 'okc');
+  assert.equal(body.service, 'pickup', 'service reaches the portal unchanged');
   assert.equal(body.spam, true, 'fast elapsed still flags catering as before');
+}
+
+// Catering validation: service and an open location are required before any portal call.
+{
+  const { env } = envFor('feastbuffet', 'feast-secret');
+  CFG_LOCS_OK = ['okc', 'midwest-city'];
+  const calls = mockFetch({ modules: { reservations: false } });
+  const baseCat = { name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', guests: '30', notes: '', location: 'okc', service: 'pickup', website: '', elapsed: 5000 };
+  let r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', { ...baseCat, service: '' }, env);
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.body, { ok: false, error: 'Please choose pickup or delivery.' });
+  r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', { ...baseCat, service: 'on-site' }, env);
+  assert.equal(r.status, 400);
+  r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', { ...baseCat, location: '' }, env);
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.body, { ok: false, error: 'Please choose a location.' });
+  r = await post('feastbuffet', ['okc', 'midwest-city'], '/api/catering', { ...baseCat, location: 'norman' }, env);
+  assert.equal(r.status, 400);
+  assert.equal(calls.filter(c => c.url.endsWith('/api/site-events/v1/catering')).length, 0, 'invalid catering never reaches the portal');
+}
+
+// The rendered catering form carries the selected location and a required service choice, and
+// submitting what that form actually renders succeeds for Feast OKC, Feast Midwest City and ToC OKC.
+function cateringFields(html) {
+  const m = html.match(/<form[^>]*data-ln-form="\/api\/catering"[^>]*>[\s\S]*?<\/form>/);
+  assert.ok(m, 'catering form is rendered');
+  const f = m[0], fields = {};
+  for (const im of f.matchAll(/<input\b[^>]*>/g)) {
+    const tag = im[0], name = (tag.match(/\bname="([^"]+)"/) || [])[1];
+    if (!name) continue;
+    fields[name] = { type: (tag.match(/\btype="([^"]+)"/) || [])[1] || 'text', value: (tag.match(/\bvalue="([^"]*)"/) || [])[1] || '', required: /\brequired\b/.test(tag) };
+  }
+  for (const sm of f.matchAll(/<(select|textarea)\b([^>]*)>([\s\S]*?)<\/\1>/g)) {
+    const name = (sm[2].match(/\bname="([^"]+)"/) || [])[1];
+    if (!name) continue;
+    fields[name] = { type: sm[1], required: /\brequired\b/.test(sm[1] + sm[2]), options: [...sm[3].matchAll(/<option\b[^>]*value="([^"]*)"/g)].map(o => o[1]) };
+  }
+  return fields;
+}
+{
+  const cases = [
+    { slug: 'feastbuffet', locs: ['okc', 'midwest-city'], loc: 'okc', query: '', secret: 'feast-secret', service: 'delivery' },
+    { slug: 'feastbuffet', locs: ['okc', 'midwest-city'], loc: 'midwest-city', query: '?loc=midwest-city', secret: 'feast-secret', service: 'pickup' },
+    { slug: 'tasteofchina', locs: ['okc'], loc: 'okc', query: '', secret: 'taste-secret', service: 'delivery' },
+  ];
+  for (const c of cases) {
+    const { env } = envFor(c.slug, c.secret);
+    CFG_LOCS_OK = c.locs;
+    const calls = mockFetch({ modules: { reservations: false, catering: true } });
+    const worker = await realWorker(c.slug);
+    const tasks = [];
+    const host = c.slug === 'feastbuffet' ? 'feastbuffetok.com' : 'tasteofchinaok.com';
+    const page = await worker.fetch(new Request('https://' + host + '/' + c.query), env, { waitUntil(p) { tasks.push(Promise.resolve(p).catch(() => {})); } });
+    assert.equal(page.status, 200, c.slug + ' ' + c.loc + ' page');
+    const fields = cateringFields(await page.text());
+    for (const k of ['name', 'phone', 'event_date', 'guests', 'location', 'service']) assert.ok(fields[k], c.slug + ' catering form has ' + k);
+    assert.equal(fields.location.type, 'hidden');
+    assert.equal(fields.location.value, c.loc, c.slug + ' catering form carries the selected location slug');
+    assert.equal(fields.service.type, 'select');
+    assert.equal(fields.service.required, true, 'service is required');
+    assert.deepEqual(fields.service.options, ['pickup', 'delivery']);
+    const fill = { name: 'Pat', phone: '4055550101', email: 'pat@example.com', event_date: '2030-03-02', guests: '30', notes: 'Buffet', website: '', elapsed: 5000 };
+    const payload = { website: '', elapsed: 5000 };
+    for (const name of Object.keys(fields)) {
+      if (name === 'location') payload.location = fields.location.value;
+      else if (name === 'service') payload.service = c.service;
+      else if (name in fill) payload[name] = fill[name];
+    }
+    const res = await worker.fetch(new Request('https://' + host + '/api/catering', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    }), env, { waitUntil(p) { tasks.push(Promise.resolve(p).catch(() => {})); } });
+    assert.equal(res.status, 200, c.slug + ' ' + c.loc + ' rendered catering form submits');
+    await Promise.all(tasks);
+    const cat = calls.filter(x => x.url === 'https://portal.example/api/site-events/v1/catering').pop();
+    assert.ok(cat, c.slug + ' catering reached site-events');
+    assert.equal(cat.headers.get('authorization'), 'Bearer ' + c.secret);
+    const body = JSON.parse(cat.body);
+    assert.equal(body.client, c.slug);
+    assert.equal(body.location, c.loc);
+    assert.equal(body.service, c.service);
+    assert.equal(body.guests, '30');
+    assert.equal(body.event_date, '2030-03-02');
+  }
 }
 
 // Static guards: old DB write/hook removed; production upload keeps secret bindings and verifies the secret.
