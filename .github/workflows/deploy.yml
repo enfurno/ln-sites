@@ -42,6 +42,7 @@ jobs:
           node sites/feast-toc-src/test-submit.mjs
           node sites/loadednacho/test-contact.mjs
           node sites/loadednacho/test-work.mjs
+          node sites/loadednacho/test-schema-phone.mjs
           node sites/loadednacho/test-packages.mjs
           node sites/loadednacho/test-submit.mjs
           node tools/test-privacy-notices.mjs
