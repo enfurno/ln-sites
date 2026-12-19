@@ -1,7 +1,7 @@
 /* LN form config v1. Applies Mother Sauce form settings to <form data-ln-cfg="reservations|applications|catering" data-biz="slug">.
-   Feed: https://portal.loadednacho.com/api/forms/<biz>?module=&loc=  -> {intro,confirm,party_min,party_max,lead_hours,fields:{key:{label,help,required,show}}}
+   Feed: https://mothersauce.app/api/forms/<biz>?module=&loc=  -> {intro,confirm,party_min,party_max,lead_hours,fields:{key:{label,help,required,show}}}
    With no config (or a failed feed) the form is left exactly as built. Mother Sauce's preview sends {lnFormCfg} by postMessage. */
-(function(){var FEED=window.LN_FORMS_FEED||'https://portal.loadednacho.com/api/forms/',ORIG='https://portal.loadednacho.com';
+(function(){var FEED=window.LN_FORMS_FEED||'https://mothersauce.app/api/forms/',ORIG='https://mothersauce.app';
 var CORE={reservations:['name','phone','date','time','party','location'],applications:['name','phone','position','location','consent'],catering:['name','phone','event_date','guests','location']};
 function lab(el){var f=el.form,l=el.id&&f.querySelector('label[for="'+el.id+'"]');if(l)return l;var w=el.closest('label');if(w&&w.querySelector('input,select,textarea')===el)return w;var fs=el.closest('fieldset');return fs&&fs.querySelector('legend')}
 function setLabelText(l,t){if(!l)return;for(var i=0;i<l.childNodes.length;i++){var n=l.childNodes[i];if(n.nodeType===3&&n.textContent.trim()){n.textContent=t+' ';return}}if(!l.querySelector('input,select,textarea'))l.textContent=t}

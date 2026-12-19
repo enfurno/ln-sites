@@ -232,23 +232,19 @@ async function lnSubmitReservationUpdate(env, site, data, opts) {
   const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
   return lnSubmitRequest(env, '/api/site-submit/v1/reservation-update', { headers, body }, opts);
 }
-/* LN-SUBMIT:END */
-const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
-const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
-const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
-const PHONE_RE=/^[0-9+()\-.\s]{7,40}$/;
-const phoneOk=v=>{const s=String(v==null?'':v).trim();if(!s)return true;const d=s.replace(/\D/g,'');return PHONE_RE.test(s)&&d.length>=7&&d.length<=15};
-const BREVO_LIST_ID=3;// Brevo list "Loaded Nacho Leads"
-async function brevoLead(env,c){if(!env.BREVO_API_KEY)return;try{const [first,...rest]=c.name.split(/\s+/);
- const r=await fetch('https://api.brevo.com/v3/contacts',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
- body:JSON.stringify({email:c.email,updateEnabled:true,listIds:[BREVO_LIST_ID],attributes:{FIRSTNAME:first||'',LASTNAME:rest.join(' '),COMPANY:c.business||'',LEAD_SOURCE:c.source,NEWSLETTER_OPTIN:!!c.optin}}),signal:AbortSignal.timeout(5000)});
- if(!r.ok&&r.status!==204)console.log('brevo lead failed',r.status,(await r.text()).slice(0,300));}catch(e){console.log('brevo lead error',String(e))}}
-// Mother Sauce site-events client (visits over HTTPS, per-site secret, never personal D1).
+
+// ---- Shared portal client for public reads, visits and site events ----
+// Same base and per-site SITE_SUBMIT_SECRET as the form client. The secret names the site server-side;
+// these calls never use the personal ln-portal binding or personal D1.
 function lnPortalUrl(env, path) {
   return String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '') + path;
 }
 function lnPortalSignal(ms) {
   try { return AbortSignal.timeout(ms); } catch (e) { return undefined; }
+}
+// Public reads (site, hours, menu, blog, forms, public modules): no secret, short timeout.
+async function lnPortalGet(env, path, timeoutMs) {
+  return fetch(lnPortalUrl(env, path), { headers: { accept: 'application/json' }, signal: lnPortalSignal(timeoutMs || 2500) });
 }
 // Visit beacon: fire-and-forget, one attempt, 3 s cap, never throws so /api/hit always answers 204.
 async function lnEventsHit(env, payload) {
@@ -261,7 +257,38 @@ async function lnEventsHit(env, payload) {
     });
   } catch (e) {}
 }
-const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}__x.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}const u=new URL(req.url);
+// Authenticated events POST (/catering, /jobcheck, /reservation-booked). Returns the Response.
+// No deadline by default: the portal saves catering before PDF/email, so cutting the request short can
+// report failure for a request that was already stored. Pass timeoutMs only for bounded checks.
+async function lnEventsPost(env, action, payload, timeoutMs) {
+  const init = {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    body: JSON.stringify(payload),
+  };
+  if (timeoutMs) init.signal = lnPortalSignal(timeoutMs);
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/' + encodeURIComponent(action)), init);
+}
+// Capacity counts for one date (GET /resv-slots). Returns the Response: {used:{"HH:MM":{n,g}}}.
+async function lnEventsSlots(env, date, loc, timeoutMs) {
+  const q = '?date=' + encodeURIComponent(date) + (loc ? '&loc=' + encodeURIComponent(loc) : '');
+  return fetch(lnPortalUrl(env, '/api/site-events/v1/resv-slots' + q), {
+    headers: { accept: 'application/json', authorization: 'Bearer ' + lnSubmitToken(env) },
+    signal: lnPortalSignal(timeoutMs || 4000),
+  });
+}
+/* LN-SUBMIT:END */
+const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json','cache-control':'no-store'}});
+const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+const EM=/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i;
+const PHONE_RE=/^[0-9+()\-.\s]{7,40}$/;
+const phoneOk=v=>{const s=String(v==null?'':v).trim();if(!s)return true;const d=s.replace(/\D/g,'');return PHONE_RE.test(s)&&d.length>=7&&d.length<=15};
+const BREVO_LIST_ID=3;// Brevo list "Loaded Nacho Leads"
+async function brevoLead(env,c){if(!env.BREVO_API_KEY)return;try{const [first,...rest]=c.name.split(/\s+/);
+ const r=await fetch('https://api.brevo.com/v3/contacts',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
+ body:JSON.stringify({email:c.email,updateEnabled:true,listIds:[BREVO_LIST_ID],attributes:{FIRSTNAME:first||'',LASTNAME:rest.join(' '),COMPANY:c.business||'',LEAD_SOURCE:c.source,NEWSLETTER_OPTIN:!!c.optin}}),signal:AbortSignal.timeout(5000)});
+ if(!r.ok&&r.status!==204)console.log('brevo lead failed',r.status,(await r.text()).slice(0,300));}catch(e){console.log('brevo lead error',String(e))}}
+const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/api/hit'){if(req.method!=='POST')return new Response(null,{status:405});const __u=new URL(req.url);let d={};try{d=JSON.parse(await req.text())}catch(e){}if(!d||typeof d!=='object'||Array.isArray(d))d={};__x.waitUntil(lnEventsHit(env,{host:__u.hostname,path:String(d.p||'/').slice(0,200),ref:String(d.r||'').slice(0,300),q:String(d.q||'').slice(0,500),t:d.t?1:0,ua:req.headers.get('user-agent')||'',country:(req.cf&&req.cf.country)||'',city:(req.cf&&req.cf.city)||''}));return new Response(null,{status:204,headers:{'cache-control':'no-store'}})}const u=new URL(req.url);
  if(u.hostname==='www.loadednacho.com'){u.hostname='loadednacho.com';u.protocol='https:';return Response.redirect(u.toString(),301);}
  const hn=u.hostname;const pv=hn.endsWith('.workers.dev')||/^preview[.-]|\.preview\./.test(hn)||(hn!=='loadednacho.com'&&hn!=='www.loadednacho.com'&&hn.endsWith('.loadednacho.com')&&hn.includes('preview'));
  if(pv&&u.pathname==='/robots.txt')return new Response('User-agent: *\nDisallow: /\n',{headers:{'content-type':'text/plain'}});
@@ -286,7 +313,7 @@ const __lnSecInner = {async fetch(req,env,__x){if(new URL(req.url).pathname==='/
  const r=await env.ASSETS.fetch(req);if(!pv)return r;const h=new Response(r.body,r);h.headers.set('X-Robots-Tag','noindex');return h;}};
 
 // ---- LN security headers (Oct 26, 2026) ----
-const __LN_SEC = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self' https://mothersauce.app https://portal.loadednacho.com", 'referrer-policy': 'strict-origin-when-cross-origin' };
+const __LN_SEC = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self' https://mothersauce.app", 'referrer-policy': 'strict-origin-when-cross-origin' };
 function __lnSec(r) { if (!r || r.webSocket || r.status === 101) return r; let o = r; try { for (const [k, v] of Object.entries(__LN_SEC)) o.headers.set(k, v) } catch { o = new Response(r.body, r); for (const [k, v] of Object.entries(__LN_SEC)) o.headers.set(k, v) } return o }
 const __lnBase = { ...__lnSecInner, async fetch(req, env, ctx) { return __lnSec(await __lnSecInner.fetch(req, env, ctx)) } };
 
