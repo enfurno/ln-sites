@@ -37,6 +37,7 @@ jobs:
           node sites/meiji/test-hours.mjs
           node sites/meiji/test-order-links.mjs
           node sites/meiji/test-menu-placeholder.mjs
+          node sites/meiji/test-hero-video.mjs
           node sites/canrocks/test-hours.mjs
           node sites/cove/test-submit.mjs
           node sites/meiji/test-submit.mjs
