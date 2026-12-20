@@ -58,6 +58,7 @@ jobs:
           node tools/test-offers.mjs
           node tools/test-etag.mjs
           node tools/test-beacon.mjs
+          node tools/test-blog-nav.mjs
           node tools/test-targets.mjs
           node tools/test-site-template.mjs
 

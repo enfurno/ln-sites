@@ -211,14 +211,15 @@ async function lnMods(env, ctx) {
 const lnOff = (m, k) => !!(m && k && m[k] === false);
 const lnNorm = p => { p = p.replace(/\/+$/, '') || '/'; return p.endsWith('.html') ? (p.slice(0, -5).replace(/\/index$/, '') || '/') : p };
 function lnPageMod(p) { const n = lnNorm(p); if (n === '/blog' || n.startsWith('/blog/')) return 'blog'; return LN_CFG.pages[n] || null }
-async function ln404(req, env) {
+async function ln404(req, env, m) {
   let body = 'Not found', h = { 'content-type': 'text/plain' };
   try { const r = await env.ASSETS.fetch(new Request(new URL('/404.html', req.url))); if (r.ok || r.status === 404) { body = await r.text(); h = { 'content-type': 'text/html; charset=utf-8' } } } catch { }
-  return new Response(body, { status: 404, headers: { ...h, 'x-robots-tag': 'noindex', 'cache-control': 'no-store' } });
+  return lnStrip(new Response(body, { status: 404, headers: { ...h, 'x-robots-tag': 'noindex', 'cache-control': 'no-store' } }), m);
 }
 function lnStrip(res, m) {
-  const off = m ? Object.keys(m).filter(k => m[k] === false) : []; if (!off.length) return res;
+  const off = m ? Object.keys(m).filter(k => m[k] === false && k !== 'blog_nav') : [], hideBlogNav = !!m && m.blog !== false && m.blog_nav === false; if (!off.length && !hideBlogNav) return res;
   let rw = new HTMLRewriter(); for (const k of off) rw = rw.on(`[data-ln-mod="${k}"]`, { element(e) { e.remove() } });
+  if (hideBlogNav) for (const sel of ['header [data-ln-mod="blog"]', 'nav [data-ln-mod="blog"]', 'footer [data-ln-mod="blog"]', '.drawer [data-ln-mod="blog"]', '.mnav [data-ln-mod="blog"]']) rw = rw.on(sel, { element(e) { e.remove() } });
   return rw.transform(res);
 }
 // ---- new form APIs (no email sends anywhere) ----
@@ -471,11 +472,11 @@ async function lnNewApi(req, env, k, ctx) {
 // ---- blog + sitemap ----
 const __bE = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function lnBlogFeed(env, q = '') { try { const r = await lnPortalGet(env, '/api/blog/' + LN_CFG.biz + q, 2500); return [r.status, await r.json()] } catch { return [0, null] } }
-async function lnBlog(req, env, u) {
+async function lnBlog(req, env, u, m) {
   const n = lnNorm(u.pathname);
   if (n === '/blog') return env.ASSETS.fetch(new Request(new URL('/blog/index.html', u), req));
-  const s = n.slice(6); if (!/^[a-z0-9-]+$/.test(s)) return ln404(req, env);
-  const [st, j] = await lnBlogFeed(env, '?post=' + s); const p = st === 200 && j && j.post; if (!p) return ln404(req, env);
+  const s = n.slice(6); if (!/^[a-z0-9-]+$/.test(s)) return ln404(req, env, m);
+  const [st, j] = await lnBlogFeed(env, '?post=' + s); const p = st === 200 && j && j.post; if (!p) return ln404(req, env, m);
   const page = await env.ASSETS.fetch(new Request(new URL('/blog/post.html', u), req)), url = LN_CFG.base + '/blog/' + p.slug;
   const set = v => ({ element(e) { e.setAttribute('content', v) } }), iso = new Date(p.publish_at).toISOString();
   return new HTMLRewriter().on('title', { element(e) { e.setInnerContent(p.title + ' | ' + j.client) } })
@@ -504,8 +505,8 @@ const __lnSecInner = {
     const m = await lnMods(env, ctx);
     if (p === '/sitemap.xml') { const r = await lnSitemap(req, env, m); if (r) return r }
     const k = lnPageMod(p);
-    if (lnOff(m, k)) return ln404(req, env);
-    if (k === 'blog' && !p.endsWith('.html')) { const r = await lnBlog(req, env, u); return lnStrip(r, m) }
+    if (lnOff(m, k)) return ln404(req, env, m);
+    if (k === 'blog' && !p.endsWith('.html')) { const r = await lnBlog(req, env, u, m); return lnStrip(r, m) }
     const r = await __lnInner.fetch(req, env, ctx);
     return (r.headers.get('content-type') || '').includes('text/html') ? lnStrip(r, m) : r;
   }
