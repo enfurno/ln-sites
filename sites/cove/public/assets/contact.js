@@ -83,11 +83,30 @@
     renderTurnstile();
   }
 
+  function emailNotice(d) {
+    var em = form.querySelector('[name="email"]');
+    if (!em) return;
+    var old = form.querySelector('.ln-email-notice');
+    var text = d && typeof d.email_notice === 'string' ? d.email_notice :
+      (d && d.contact && typeof d.contact.email_notice === 'string' ? d.contact.email_notice : '');
+    if (!text.trim()) { if (old) old.remove(); return; }
+    if (!old) {
+      old = document.createElement('p');
+      old.className = 'ln-email-notice';
+      old.style.cssText = 'margin:0;font-size:.85rem;line-height:1.5;font-weight:400;color:var(--mute)';
+      var p = em.parentNode, gap = 0;
+      try { var cs = getComputedStyle(p); if (/grid|flex/.test(cs.display)) gap = parseFloat(cs.rowGap) || 0; } catch (e) { }
+      if (gap > 0) old.style.marginTop = -gap + 'px';
+      if (em.nextSibling) p.insertBefore(old, em.nextSibling); else p.appendChild(old);
+    }
+    old.textContent = text;
+  }
+
   // Keep the mailto link unless the client has switched the website form on.
   fetch('/api/site', { credentials: 'omit' }).then(function (r) {
     return r.ok ? r.json() : null;
   }).then(function (d) {
-    if (d && d.contact_form === true) reveal();
+    if (d && d.contact_form === true) { emailNotice(d); reveal(); }
   }).catch(function () { });
 
   form.addEventListener('submit', function (e) {
