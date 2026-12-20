@@ -290,11 +290,12 @@ const __lnPartyOk = p => p === '21+' || (/^\d{1,2}$/.test(p) && Number(p) >= 1 &
 // Catering -> Mother Sauce site-events API; reservations -> Mother Sauce
 // /api/site-submit/v1/reservation through the shared ln-submit client. The location comes from the
 // page's selected location, so the form always posts one of the site's location slugs.
-const fld = (k, l, t, o) => `<div class="mf"><label for="m-${k}">${esc(l)}</label><input id="m-${k}" name="${k}" type="${t}"${o || ''}></div>`;
-const resForm = locSlug => `<form class="mform" data-ln-form="/api/reserve" action="/api/reserve" method="post">
+const fld = (k, l, t, o, extra) => `<div class="mf"><label for="m-${k}">${esc(l)}</label><input id="m-${k}" name="${k}" type="${t}"${o || ''}>${extra || ''}</div>`;
+const emailNote = n => (typeof n === 'string' && n.trim()) ? `<p class="mnote">${esc(n)}</p>` : '';
+const resForm = (locSlug, notice) => `<form class="mform" data-ln-form="/api/reserve" action="/api/reserve" method="post">
 <span class="mfh">Book a table</span>
 <div class="r2">${fld('name', 'Name', 'text', ' required autocomplete="name" maxlength="80"')}${fld('phone', 'Phone', 'tel', ' required autocomplete="tel" maxlength="30"')}</div>
-${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
+${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"', emailNote(notice))}
 <input type="hidden" name="location" value="${esc(locSlug || '')}">
 <div class="r2">${fld('date', 'Date', 'date', ' required')}${fld('time', 'Time', 'time', ' required')}</div>
 <div class="r2">${fld('party', 'Party size', 'number', ' min="1" max="30" required inputmode="numeric"')}</div>
@@ -302,11 +303,11 @@ ${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
 <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button class="sq msub" type="submit">Request a table</button>
 <p class="mmsg" role="status" aria-live="polite"></p></form>`;
-const catForm = locSlug => `<form class="mform" data-ln-form="/api/catering" action="/api/catering" method="post">
+const catForm = (locSlug, notice) => `<form class="mform" data-ln-form="/api/catering" action="/api/catering" method="post">
 <span class="mfh">Request catering</span>
 <input type="hidden" name="location" value="${esc(locSlug || '')}">
 <div class="r2">${fld('name', 'Name', 'text', ' required autocomplete="name" maxlength="80"')}${fld('phone', 'Phone', 'tel', ' required autocomplete="tel" maxlength="30"')}</div>
-${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"')}
+${fld('email', 'Email', 'email', ' autocomplete="email" maxlength="200"', emailNote(notice))}
 <div class="r2">${fld('event_date', 'Event date', 'date', ' required')}${fld('guests', 'Guests', 'number', ' min="10" max="1000" required inputmode="numeric"')}</div>
 <div class="mf"><label for="m-service">Service</label><select id="m-service" name="service" required><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></div>
 <label for="m-notes">Menu ideas, allergies, anything else</label><textarea id="m-notes" name="notes" rows="2" maxlength="2000"></textarea>
@@ -324,6 +325,7 @@ const MOD_CSS = `.mod .mform{display:grid;gap:10px;margin-top:14px;max-width:640
 .mod .mform textarea{min-height:76px}
 .mod .mform .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 .mod .mform .msub{justify-self:start;margin-top:4px}
+.mod .mform .mnote{margin:0;font-size:12px;line-height:1.5;opacity:.78}
 .mod .mform .mmsg{margin:2px 0 0;font-size:.92em;min-height:1.2em}`;
 
 // One small handler for both forms: post JSON, keep the page, show the answer.
@@ -351,6 +353,7 @@ const modRow = (m, cls) => `<li class="${cls}" data-mod="${m.key}" data-state="o
 
 function page(url, d) {
   const { contact, hours, menu, social, jobs, mods, site } = d;
+  const emailNotice = (contact && contact.email_notice) || (site && (site.email_notice || (site.contact && site.contact.email_notice))) || '';
   const themeKey = CFG.themes[url.searchParams.get('theme')] ? url.searchParams.get('theme') : CFG.theme;
   const th = CFG.themes[themeKey];
   const locs = (hours && Array.isArray(hours.locations) ? hours.locations : []).filter(l => l && l.slug);
@@ -400,7 +403,7 @@ function page(url, d) {
     // nothing rather than a dead row.
     const on = m.key === 'ordering' ? !!(m.st.on && url)
       : (m.key === 'careers' || m.key === 'reservations' || m.key === 'catering') ? !!m.st.on : false;
-    return { ...m, on, url, form: (m.key === 'reservations' ? (locClosed ? closedNote : resForm(formLoc)) : m.key === 'catering' ? (locClosed ? closedNote : catForm(formLoc)) : null),
+    return { ...m, on, url, form: (m.key === 'reservations' ? (locClosed ? closedNote : resForm(formLoc, emailNotice)) : m.key === 'catering' ? (locClosed ? closedNote : catForm(formLoc, emailNotice)) : null),
       soonLabel: m.soon,
       extra: m.key === 'careers' && jobsOn ? `<ul class="jobs">${jobs.jobs.slice(0, 6).map(j => `<li>${esc(j.title || j.name || 'Open role')}</li>`).join('')}</ul>` : '' };
   });
