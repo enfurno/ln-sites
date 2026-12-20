@@ -324,7 +324,7 @@ footer .loc-name{font-weight:600}
 .hero .bg-video{filter:none!important;transform:none!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover;object-position:60% 50%}
 .hero .shade{background:linear-gradient(90deg,rgba(13,12,11,.82) 0,rgba(13,12,11,.55) 40%,rgba(13,12,11,.12) 72%,rgba(13,12,11,.25) 100%),linear-gradient(180deg,rgba(13,12,11,.45) 0,transparent 20%,transparent 75%,var(--ink) 100%)!important}
 @media(max-width:860px){.hero .bg-video{height:56%!important;object-position:62% 50%}.hero .shade{background:linear-gradient(180deg,rgba(13,12,11,.45) 0,rgba(13,12,11,0) 16%,rgba(13,12,11,0) 38%,rgba(13,12,11,.9) 54%,var(--ink) 60%)!important}}
-@media(prefers-reduced-motion:reduce){.hero .bg-video{display:none}.hero{background:#0d0c0b url(/assets/meiji-hero-v2-poster.webp) 60% 50%/cover no-repeat}}
+@media(prefers-reduced-motion:reduce){.hero .bg-video{display:none}.hero{background:#0d0c0b url(/assets/meiji-hero-v3-poster.webp) 60% 50%/cover no-repeat}.hero .kicker,.hero .two-loc,.hero h1 span,.hero p.lead,.hero .ctas{opacity:1!important;transform:none!important}}
 
 /* Third way (order) card is always visible so "Three ways" always reads as three.
    Copy swaps with the Mother Sauce ordering module instead of the whole card vanishing. */
