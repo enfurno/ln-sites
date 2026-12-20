@@ -85,23 +85,53 @@ assert.ok(tocColor, 'Taste of China .mo-facts span color must be an rgba() value
 const tocBg = hex('#F3E9D2');
 check('.menu-off .mo-facts span', 'color', blend(rgba(tocColor[1]), tocBg), tocBg, 4.5, 'Taste of China');
 
+// Extra contrast misses found when the live audit ran on the first upload.
+const feastMn = pick(tpl, '.mod .mn', /color:rgba\(244,239,230,/, 'Feast module numeral');
+const feastMnColor = feastMn.match(/color:(rgba\([^)]+\))/);
+assert.ok(feastMnColor, 'Feast .mod .mn color must be an rgba() value');
+check('.mod .mn', 'color', blend(rgba(feastMnColor[1]), feastBg), feastBg, 4.5, 'Feast');
+const feastDlvMn = pick(tpl, '.dlv .mn', /color:rgba\(244,239,230,/, 'Feast delivery numeral');
+const feastDlvMnColor = feastDlvMn.match(/color:(rgba\([^)]+\))/);
+assert.ok(feastDlvMnColor, 'Feast .dlv .mn color must be an rgba() value');
+check('.dlv .mn', 'color', blend(rgba(feastDlvMnColor[1]), feastBg), feastBg, 4.5, 'Feast');
+
+const tocBrand = hex('#9E1B14');
+const tocRn = pick(tpl, '.chapter .body .ch .rn', /color:var\(--brand\)/, 'Taste of China chapter numeral');
+check('.chapter .body .ch .rn', 'color', tocBrand, tocBg, 4.5, 'Taste of China');
+const tocModMn = pick(tpl, '.mod .mn', /color:var\(--brand\)/, 'Taste of China module numeral');
+check('.mod .mn', 'color', tocBrand, tocBg, 4.5, 'Taste of China');
+const tocDlvMn = pick(tpl, '.dlv .mn', /'Jost'/, 'Taste of China delivery numeral');
+const tocDlvColor = tocDlvMn.match(/color:(rgba\([^)]+\))/);
+assert.ok(tocDlvColor, 'Taste of China .dlv .mn color must be an rgba() value');
+check('.dlv .mn', 'color', blend(rgba(tocDlvColor[1]), tocBg), tocBg, 4.5, 'Taste of China');
+
+const mfh = pick(tpl, '.mod .mform .mfh', /var\(--acc2/, 'module form heading');
+assert.ok(mfh.includes('var(--acc2,var(--acc,currentColor))'), 'module form heading must use --acc2');
+check('.mod .mform .mfh', 'color', hex('#9E1B14'), tocBg, 4.5, 'Taste of China');
+check('.mod .mform .mfh', 'color', hex('#F5A623'), feastBg, 4.5, 'Feast');
+
 // The committed production snapshots must carry the same rules as the template.
+const requiredFragments = [
+  `.menu-off .big{font-family:'Anton',Impact,sans-serif;text-transform:uppercase;font-size:var(--t-h2);line-height:.94;color:rgba(244,239,230,.5)}`,
+  `.fam li b{font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:40px;line-height:1;color:#7A120C}`,
+  `.mod .mn{font-family:'Anton',Impact,sans-serif;font-size:14px;letter-spacing:.08em;color:rgba(244,239,230,.6);padding-top:6px}`,
+  `.dlv .mn{font-family:'Anton',Impact,sans-serif;font-size:14px;letter-spacing:.08em;color:rgba(244,239,230,.6);padding-top:6px}`,
+  `.mod .mform .mfh{font:700 13px/1.2 'Space Grotesk',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--acc2,var(--acc,currentColor))}`,
+  `.chapter .body .ch .rn{font-size:14px;color:var(--brand)}`,
+  `.mod .mn{font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:20px;line-height:1;letter-spacing:.02em;color:var(--brand);padding-top:4px}`,
+  `.dlv .mn{font:500 11px/1 'Jost';letter-spacing:.2em;color:rgba(20,17,15,.68);padding-top:9px}`,
+];
 for (const f of ['sites/feast/worker.js', 'sites/toc/worker.js']) {
   const src = read(f);
-  const expected = [
-    ['.menu-off .big', /color:rgba\(244,239,230,(\d*\.\d+)\)/, Number(rgba(bigColor[1]).a)],
-    ['.fam li b', /color:(#[0-9a-fA-F]{6})/, null],
-    ['.menu-off .mo-facts span', /font:500 (\d+)px\//, Number(tocFont[1])],
-  ];
-  for (const [sel, re, val] of expected) {
-    const found = rules(src, sel).some(body => {
-      const m = body.match(re);
-      if (!m) return false;
-      if (val == null) return body.includes(famColor[0]);
-      return Number(m[1]) === val;
-    });
-    assert.ok(found, `${f}: stale ${sel} rule (run node build.mjs in sites/feast-toc-src and refresh the snapshots)`);
+  for (const frag of requiredFragments) {
+    assert.ok(src.includes(frag), `${f}: stale snapshot, missing ${frag.slice(0, 60)}… (run node build.mjs in sites/feast-toc-src and refresh)`);
   }
+  const tocLabelFound = rules(src, '.menu-off .mo-facts span').some(body => {
+    const f = body.match(/font:500 (\d+)px\//);
+    const c = body.match(/color:(rgba\([^)]+\))/);
+    return f && Number(f[1]) === Number(tocFont[1]) && c && c[1] === tocColor[1];
+  });
+  assert.ok(tocLabelFound, `${f}: stale .menu-off .mo-facts span rule (size and color must match the template)`);
 }
 
 console.log('feast-toc contrast: ok');
