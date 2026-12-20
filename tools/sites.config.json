@@ -174,10 +174,9 @@
       "/blog": "blog"
     },
     "module_redirects": [
-      "/blog",
       "/reserve"
     ],
-    "_note": "Nov 14 2026: prod catfishcove.co is indexable. The blanket /* X-Robots-Tag in sites/cove/public/_headers was removed; the worker still noindexes every host except catfishcove.co. cove-staging stays noindexed. /blog is a retired Wix URL: on catfishcove.co the worker 301s it to / (__WIX), so smoke treats that redirect as correct while the blog module is off.",
+    "_note": "Nov 14 2026: prod catfishcove.co is indexable. The blanket /* X-Robots-Tag in sites/cove/public/_headers was removed; the worker still noindexes every host except catfishcove.co. cove-staging stays noindexed. 2026-12-20: the retired Wix /blog redirect was removed so /blog serves the blog when the module is on and 404s when it is off; old /post/ URLs still redirect to /.",
     "fresh_files": [
       "assets/styles.css"
     ]

@@ -430,7 +430,7 @@ return new Response(JSON.stringify(d),{headers:{'content-type':'application/json
 if(u.pathname==='/api/site'){const d=await lnBridge(e,LN_CFG.biz);if(!d)return new Response('{"error":"unavailable"}',{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}});return new Response(JSON.stringify(d),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}})}
 if(u.pathname==='/ln-hours.js')return new Response(lnBridgeClient(),{headers:{'content-type':'application/javascript; charset=utf-8','cache-control':'public, max-age=300'}});
 return __site.fetch(r,e,x)}};
-;const LN_CFG={"biz": "meiji", "base": "https://meiji.loadednacho.com", "phone": "(405) 931-3668", "locs": ["midwest-city", "okc-memorial"], "pages": {"/careers": "applications", "/reservations": "reservations", "/catering": "catering", "/order": "ordering"}, "api": {"/api/apply": "applications", "/api/reserve": "reservations", "/api/catering": "catering", "/api/club": "loyalty", "/api/subscribe": "loyalty"}, "newApi": ["/api/apply", "/api/reserve"]};
+;const LN_CFG={"biz": "meiji", "base": "https://meijiok.com", "phone": "(405) 931-3668", "locs": ["midwest-city", "okc-memorial"], "pages": {"/careers": "applications", "/reservations": "reservations", "/catering": "catering", "/order": "ordering"}, "api": {"/api/apply": "applications", "/api/reserve": "reservations", "/api/catering": "catering", "/api/club": "loyalty", "/api/subscribe": "loyalty"}, "newApi": ["/api/apply", "/api/reserve"]};
 // ===== LN module gate v1 =====
 // Append this to a site Worker whose own handler is renamed: `export default` -> `const __lnInner =`.
 // Needs bindings: ASSETS and SITE_SUBMIT_SECRET. Public modules are read over HTTPS from Mother Sauce.
@@ -517,15 +517,15 @@ const __bE = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 async function lnBlogFeed(env, q = '') { try { const r = await lnPortalGet(env, '/api/blog/' + LN_CFG.biz + q, 2500); return [r.status, await r.json()] } catch { return [0, null] } }
 async function lnBlog(req, env, u, m) {
   const n = lnNorm(u.pathname);
-  if (n === '/blog') return env.ASSETS.fetch(new Request(new URL('/blog/index.html', u), req));
+  if (n === '/blog') return env.ASSETS.fetch(new Request(new URL('/blog/', u), req));
   const s = n.slice(6); if (!/^[a-z0-9-]+$/.test(s)) return ln404(req, env, m);
   const [st, j] = await lnBlogFeed(env, '?post=' + s); const p = st === 200 && j && j.post; if (!p) return ln404(req, env, m);
-  const page = await env.ASSETS.fetch(new Request(new URL('/blog/post.html', u), req)), url = LN_CFG.base + '/blog/' + p.slug;
-  const set = v => ({ element(e) { e.setAttribute('content', v) } }), iso = new Date(p.publish_at).toISOString();
+  const page = await env.ASSETS.fetch(new Request(new URL('/blog/post', u), req)), url = LN_CFG.base + '/blog/' + p.slug;
+  const set = v => ({ element(e) { e.setAttribute('content', v) } }), setImg = { element(e) { if (p.cover) e.setAttribute('content', p.cover) } }, iso = new Date(p.publish_at).toISOString();
   return new HTMLRewriter().on('title', { element(e) { e.setInnerContent(p.title + ' | ' + j.client) } })
     .on('meta[name="description"]', set(p.excerpt || '')).on('meta[property="og:title"]', set(p.title)).on('meta[property="og:description"]', set(p.excerpt || '')).on('meta[property="og:type"]', set('article'))
-    .on('meta[property="og:url"]', set(url)).on('link[rel="canonical"]', { element(e) { e.setAttribute('href', url) } })
-    .on('head', { element(e) { e.append((p.cover ? `<meta property="og:image" content="${__bE(p.cover)}">` : '') + `<meta property="article:published_time" content="${iso}"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, datePublished: iso, image: p.cover || undefined, url, publisher: { '@type': 'Organization', name: j.client } }).replace(/</g, '\\u003c')}</script>`, { html: true }) } })
+    .on('meta[property="og:url"]', set(url)).on('meta[property="og:image"]', setImg).on('meta[name="twitter:title"]', set(p.title)).on('meta[name="twitter:description"]', set(p.excerpt || '')).on('meta[name="twitter:image"]', setImg).on('link[rel="canonical"]', { element(e) { e.setAttribute('href', url) } })
+    .on('head', { element(e) { e.append(`<meta property="article:published_time" content="${iso}"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, datePublished: iso, image: p.cover || undefined, url, publisher: { '@type': 'Organization', name: j.client } }).replace(/</g, '\\u003c')}</script>`, { html: true }) } })
     .transform(page);
 }
 async function lnSitemap(req, env, m) {
