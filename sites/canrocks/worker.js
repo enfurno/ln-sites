@@ -482,7 +482,7 @@ async function lnBlog(req, env, u, m) {
   return new HTMLRewriter().on('title', { element(e) { e.setInnerContent(p.title + ' | ' + j.client) } })
     .on('meta[name="description"]', set(p.excerpt || '')).on('meta[property="og:title"]', set(p.title)).on('meta[property="og:description"]', set(p.excerpt || '')).on('meta[property="og:type"]', set('article'))
     .on('meta[property="og:url"]', set(url)).on('meta[property="og:image"]', setImg).on('meta[name="twitter:title"]', set(p.title)).on('meta[name="twitter:description"]', set(p.excerpt || '')).on('meta[name="twitter:image"]', setImg).on('link[rel="canonical"]', { element(e) { e.setAttribute('href', url) } })
-    .on('head', { element(e) { e.append(`<meta property="article:published_time" content="${iso}"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, datePublished: iso, image: p.cover || undefined, url, publisher: { '@type': 'Organization', name: j.client } }).replace(/</g, '\\u003c')}</script>`, { html: true }) } })
+    .on('head', { element(e) { e.append((p.cover ? `<meta property="og:image" content="${__bE(p.cover)}">` : '') + `<meta property="article:published_time" content="${iso}"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, datePublished: iso, image: p.cover || undefined, url, publisher: { '@type': 'Organization', name: j.client } }).replace(/</g, '\\u003c')}</script>`, { html: true }) } })
     .transform(page);
 }
 async function lnSitemap(req, env, m) {

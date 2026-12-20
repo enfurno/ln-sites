@@ -247,6 +247,10 @@ for (const site of SITES) {
       assert.match(post.body, /<meta name="twitter:title" content="Hello World">/, 'cove: post rewrites twitter:title');
       assert.match(post.body, /<meta name="twitter:description" content="A test post\.">/, 'cove: post rewrites twitter:description');
     }
+    if (site.key === 'canrocks') {
+      assert.equal((post.body.match(/property="og:image"/g) || []).length, 1, 'canrocks: post has one og:image cover tag');
+      assert.match(post.body, /<meta property="og:image" content="https:\/\/cdn\.example\.test\/cover\.jpg">/, 'canrocks: post adds cover og:image');
+    }
     const map = await get(worker, env, site, '/sitemap.xml');
     assert.equal(map.status, 200, `${site.key}: sitemap 200`);
     assert.ok(map.body.includes(`${site.base}/blog/${POST.slug}`), `${site.key}: sitemap lists the post`);
