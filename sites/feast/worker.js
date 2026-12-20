@@ -773,7 +773,7 @@ font-family:'Anton',Impact,sans-serif;text-transform:uppercase;font-size:clamp(2
 .fam h2{font-size:var(--t-h2);margin-top:var(--s3)}
 .fam ol{list-style:none;margin:0;padding:0;border-top:2px solid #141217}
 .fam li{display:grid;grid-template-columns:74px 1fr;gap:var(--s3);padding:var(--s3) 0;border-bottom:2px solid #141217}
-.fam li b{font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:40px;line-height:1;color:var(--brand)}
+.fam li b{font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:40px;line-height:1;color:#7A120C}
 .fam li strong{display:block;font-family:'Anton',Impact,sans-serif;font-weight:400;text-transform:uppercase;font-size:var(--t-h4);line-height:1.06;margin-bottom:6px}
 .fam li p{font-size:16px;line-height:var(--lh-b);max-width:var(--msr)}
 
@@ -819,7 +819,7 @@ font:700 11px/1 'Space Grotesk';letter-spacing:.16em;text-transform:uppercase;bo
 .md{display:block;margin-top:3px;font-size:13px;line-height:1.55;color:rgba(244,239,230,.58);max-width:52ch}
 .pr{color:var(--acc);font-variant-numeric:tabular-nums}
 .menu-off{display:grid;grid-template-columns:5fr 7fr;gap:var(--s6);align-items:start}
-.menu-off .big{font-family:'Anton',Impact,sans-serif;text-transform:uppercase;font-size:var(--t-h2);line-height:.94;color:rgba(244,239,230,.34)}
+.menu-off .big{font-family:'Anton',Impact,sans-serif;text-transform:uppercase;font-size:var(--t-h2);line-height:.94;color:rgba(244,239,230,.5)}
 .menu-off p{font-size:16px;line-height:var(--lh-b);color:rgba(244,239,230,.68);max-width:var(--msr)}
 .menu-off .rule{width:56px;height:2px;background:var(--acc);margin-bottom:var(--s3)}
 .menu-off .mo-r{display:flex;flex-direction:column;gap:var(--s4);padding-top:6px}
@@ -1387,7 +1387,7 @@ font:500 9.5px/1 'Jost';letter-spacing:.22em;text-transform:uppercase;transition
 .menu-off .mo-lead{font-size:var(--t-b);line-height:1.62;color:var(--mut);max-width:var(--msr-wide);margin:0}
 .menu-off .mo-facts{list-style:none;margin:0;padding:0;border-top:1px solid rgba(20,17,15,.16)}
 .menu-off .mo-facts li{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:var(--s4);align-items:baseline;padding:13px 0;border-bottom:1px solid rgba(20,17,15,.16)}
-.menu-off .mo-facts span{font:500 9px/1 'Jost';letter-spacing:.26em;text-transform:uppercase;color:rgba(20,17,15,.5)}
+.menu-off .mo-facts span{font:500 12px/1 'Jost';letter-spacing:.18em;text-transform:uppercase;color:rgba(20,17,15,.68)}
 .menu-off .mo-facts b{font-weight:500;font-size:17px;color:var(--fg);text-align:right}
 .menu-off .mo-cta{margin:0}
 .menu-off .mo-l{display:flex;flex-direction:column}
