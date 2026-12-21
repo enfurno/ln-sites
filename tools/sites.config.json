@@ -226,6 +226,7 @@
     },
     "module_pages": {},
     "fresh_files": [
+      "assets/home.css",
       "assets/style.css"
     ]
   },
