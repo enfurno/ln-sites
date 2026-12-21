@@ -76,7 +76,7 @@ for (const id of ['services', 'work', 'process', 'packages', 'about', 'contact']
 }
 
 // Styles: version bumped, unified grid and light theme present.
-assert.match(html, /\/assets\/style\.css\?v=57/, 'style.css cache version bumped');
+assert.match(html, /\/assets\/style\.css\?v=58/, 'style.css cache version bumped');
 assert.match(css, /\.pkgs\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, '.pkgs uses 3-column grid');
 assert.match(css, /@media \(max-width:900px\)\{\.pkgs\{grid-template-columns:1fr\}/, 'responsive stack at ≤900px');
 assert.match(css, /\[data-theme=light\] \.pkg\{/);
