@@ -63,16 +63,22 @@ const unhideAt = app.indexOf('f.hidden=false');
 assert.ok(submitAt > -1 && unhideAt > submitAt, 'app.js unhides the form only after registering the submit handler');
 assert.ok(/\n|^/.test(section), 'section is static markup');
 
-// Nav and existing section anchors survive.
+// Nav order: Services · Work · Process · Packages · About (matches page section order).
+const navLinks = [...html.matchAll(/<nav>([\s\S]*?)<\/nav>/g)][0]?.[1] || '';
+const linkOrder = [...(navLinks || '').matchAll(/<a\s[^>]*href="#([^"]+)"/g)].map(m => m[1]);
+assert.deepEqual(linkOrder.slice(0, 5), ['services', 'work', 'process', 'packages', 'about'],
+  'desktop nav order: services, work, process, packages, about');
+
+// All nav entries for these sections survive.
 assert.match(html, /<a href="#packages"><span class="nav-t" data-label="Packages"><span>Packages<\/span><\/span><\/a>/, 'nav entry for #packages');
-for (const id of ['services', 'work', 'process', 'about', 'contact']) {
+for (const id of ['services', 'work', 'process', 'packages', 'about', 'contact']) {
   assert.match(html, new RegExp(`<section id="${id}"`), `existing anchor #${id} kept`);
 }
 
-// Styles: version bumped, responsive stacks and light theme present.
-assert.match(html, /\/assets\/style\.css\?v=55/, 'style.css cache version bumped');
-assert.match(css, /\.pkgs-three\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
-assert.match(css, /@media \(max-width:900px\)\{\.pkgs-three\{grid-template-columns:1fr\}\.pkgs-two\{grid-template-columns:1fr\}\}/);
+// Styles: version bumped, unified grid and light theme present.
+assert.match(html, /\/assets\/style\.css\?v=56/, 'style.css cache version bumped');
+assert.match(css, /\.pkgs\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, '.pkgs uses 3-column grid');
+assert.match(css, /@media \(max-width:900px\)\{\.pkgs\{grid-template-columns:1fr\}/, 'responsive stack at ≤900px');
 assert.match(css, /\[data-theme=light\] \.pkg\{/);
 
-console.log('loadednacho packages: ' + cards.length + ' cards, exact prices, CTAs and responsive rules pass');
+console.log('loadednacho packages: ' + cards.length + ' cards, exact prices, CTAs, nav order and responsive rules pass');
