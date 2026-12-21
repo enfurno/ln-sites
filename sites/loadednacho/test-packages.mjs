@@ -1,5 +1,6 @@
-// Loaded Nacho packages section: approved price sheet numbers, one #contact CTA per card,
-// visible without JavaScript, existing anchors and nav kept intact.
+// Loaded Nacho pricing handoff: loadednacho.com shows one compact band linking
+// to mothersauce.app/pricing (no plan cards here), nav Pricing points to that
+// page, and the approved Q1/Q3 copy corrections are in place.
 import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
@@ -8,77 +9,65 @@ const root = path.dirname(new URL(import.meta.url).pathname);
 const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'public/assets/style.css'), 'utf8');
 
-const section = (html.match(/<section id="packages"[\s\S]*?<\/section>/) || [''])[0];
-assert.ok(section, '#packages section exists');
+// Duplicate cards are gone.
+assert.ok(!/<section id="packages"/.test(html), 'duplicate #packages section removed');
+assert.ok(!/<article class="pkg"/.test(html), 'no product plan cards remain');
+assert.ok(!/class="[^"]*\bpkg-cta\b/.test(html), 'no legacy pkg CTA markup remains');
 
-// Exact plan names and prices from Shared/specs/pricing-breakdown.md and site-build-tiers.md.
-const cards = [...section.matchAll(/<article class="pkg"[\s\S]*?<\/article>/g)].map(m => m[0]);
-assert.equal(cards.length, 5, 'five package cards');
-const byTitle = Object.fromEntries(cards.map(c => [c.match(/<h3>([^<]+)<\/h3>/)[1], c]));
+// Compact pricing handoff band exists with the approved ranges.
+const section = (html.match(/<section id="pricing"[\s\S]*?<\/section>/) || [''])[0];
+assert.ok(section, '#pricing handoff section exists');
+assert.match(section, /Mother Sauce monthly plans start at <b>\$199<\/b> a month\./, 'monthly plans from $199');
+assert.match(section, /Launch Websites are <b>\$259<\/b> one time,/, 'Launch Websites $259 one time');
+assert.match(section, /Custom websites start at <b>\$1,499<\/b>\./, 'Custom websites from $1,499');
+assert.match(section, /Launch Website hosting is billed separately\./, 'Launch hosting billed separately without a rate');
+assert.ok(!/hosting[^.]*\$| \$[0-9]+[^.]*hosting/i.test(section), 'no published hosting rate');
+assert.ok(!/works on any plan|without a monthly plan/i.test(section), 'no unconfirmed plan/website combination promise');
 
-assert.match(byTitle.Presence, /<b>\$199<\/b><span>a month<\/span>/);
-for (const t of ['Planner', 'AI tools', 'Feedback and reviews', 'Heat map']) assert.ok(byTitle.Presence.includes(`<li>${t}</li>`), `Presence lists ${t}`);
-assert.match(byTitle.Presence, /Social-only Mother Sauce dashboard\./);
+// Primary CTA hands off to the full pricing page; secondary stays #contact.
+const ctas = [...section.matchAll(/<a\b[^>]*class="[^"]*\bbtn\b[^"]*"[^>]*>([\s\S]*?)<\/a>/g)];
+assert.equal(ctas.length, 2, 'exactly two CTAs in handoff band');
+const primaryHref = (ctas[0][0].match(/href="([^"]+)"/) || [])[1];
+const primaryLabel = ctas[0][1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').trim();
+assert.equal(primaryHref, 'https://mothersauce.app/pricing', 'primary CTA targets full pricing page');
+assert.equal(primaryLabel, 'See full pricing & packages', 'primary CTA label');
+const secondaryHref = (ctas[1][0].match(/href="([^"]+)"/) || [])[1];
+const secondaryLabel = ctas[1][1].replace(/<[^>]+>/g, '').trim();
+assert.equal(secondaryHref, '#contact', 'secondary CTA targets #contact');
+assert.equal(secondaryLabel, 'Start a project', 'secondary CTA label');
+assert.ok(!/\/start/.test(section), 'handoff band does not link the not-yet-built /start');
+assert.ok(!/mailto:/i.test(section), 'handoff band has no mailto CTA');
 
-assert.match(byTitle.Complete, /<b>\$399<\/b><span>a month<\/span>/);
-assert.match(byTitle.Complete, /Every Mother Sauce module\./);
+// Visible with JavaScript off: no reveal gate in the band.
+assert.ok(!/class="[^"]*\breveal\b/.test(section), 'pricing handoff has no .reveal elements');
+assert.match(css, /#pricing\{scroll-margin-top:80px\}/, '#pricing clears the fixed header');
 
-assert.match(byTitle.Custom, /<b>By contact<\/b>/);
-assert.match(byTitle.Custom, /More than five locations or needs outside the standard plans, quoted\./);
-
-assert.match(byTitle['Launch Website'], /<b>\$259<\/b><span>one-time<\/span>/);
-assert.match(byTitle['Launch Website'], /Available on any plan\./);
-for (const t of ['One template design', 'One revision round']) assert.ok(byTitle['Launch Website'].includes(`<li>${t}</li>`), `Launch Website lists ${t}`);
-
-assert.match(byTitle['Custom website'], /<b>from \$1,499<\/b><span>one-time<\/span>/);
-assert.match(byTitle['Custom website'], /Bespoke design language with the same modules\./);
-for (const t of ['Two revision rounds', '2-3 weeks', '50% deposit']) assert.ok(byTitle['Custom website'].includes(`<li>${t}</li>`), `Custom website lists ${t}`);
-
-// One clear path per card, and no mailto CTA inside the block.
-for (const c of cards) {
-  const ctas = [...c.matchAll(/<a\b[^>]*class="[^"]*\bpkg-cta\b[^"]*"[^>]*>([\s\S]*?)<\/a>/g)];
-  assert.equal(ctas.length, 1, 'each card has exactly one pkg-cta button');
-  const href = (ctas[0][0].match(/href="([^"]+)"/) || [])[1];
-  assert.equal(href, '#contact', 'card CTA targets #contact');
-  const label = ctas[0][1].replace(/<[^>]+>/g, '').trim();
-  assert.equal(label, 'Start a project', 'card CTA label is Start a project');
-}
-assert.ok(!/mailto:/i.test(section), 'packages block has no mailto CTA');
-assert.ok(!/\/start/.test(section), 'packages block does not link the not-yet-built /start');
-assert.match(section, /href="https:\/\/mothersauce\.app\/login"/, 'Mother Sauce client login link is present');
-
-// Usable with JavaScript off: no reveal-gated content in the section.
-assert.ok(!/class="[^"]*\breveal\b/.test(section), 'packages section has no .reveal elements');
-assert.match(section, /id="packages"/, '#packages anchor scrolls into view with scroll-margin');
-assert.match(css, /#packages\{scroll-margin-top:80px\}/, '#packages clears the fixed header');
-const contact = (html.match(/<section id="contact"[\s\S]*?<\/section>/) || [''])[0];
-const contactDetails = (contact.match(/<div class="contact-in">\s*<div([^>]*)>/) || [])[1] || '';
-assert.ok(contact && !/\breveal\b/.test(contactDetails), 'contact details stay visible with JS off');
-assert.match(contact, /<form id="contact-form" class="form reveal" novalidate hidden>/, 'contact form is hidden until app.js wires the submit handler');
-assert.match(css, /#contact-form\[hidden\]\{display:none\}/, '#contact-form[hidden] beats .form display:grid');
-assert.match(html, /\/assets\/app\.js\?v=16/, 'app.js cache version bumped');
-const app = fs.readFileSync(path.join(root, 'public/assets/app.js'), 'utf8');
-const submitAt = app.indexOf("addEventListener('submit'");
-const unhideAt = app.indexOf('f.hidden=false');
-assert.ok(submitAt > -1 && unhideAt > submitAt, 'app.js unhides the form only after registering the submit handler');
-assert.ok(/\n|^/.test(section), 'section is static markup');
-
-// Nav order: Services · Work · Process · Packages · About (matches page section order).
-const navLinks = [...html.matchAll(/<nav>([\s\S]*?)<\/nav>/g)][0]?.[1] || '';
-const linkOrder = [...(navLinks || '').matchAll(/<a\s[^>]*href="#([^"]+)"/g)].map(m => m[1]);
-assert.deepEqual(linkOrder.slice(0, 5), ['services', 'work', 'process', 'packages', 'about'],
-  'desktop nav order: services, work, process, packages, about');
-
-// All nav entries for these sections survive.
-assert.match(html, /<a href="#packages"><span class="nav-t" data-label="Packages"><span>Packages<\/span><\/span><\/a>/, 'nav entry for #packages');
-for (const id of ['services', 'work', 'process', 'packages', 'about', 'contact']) {
+// Nav: Services, Work, Process, Pricing (external), About.
+const navLinks = ([...html.matchAll(/<nav>([\s\S]*?)<\/nav>/g)][0] || [])[1] || '';
+const navHrefs = [...navLinks.matchAll(/<a\s[^>]*href="([^"]+)"/g)].map(m => m[1]);
+assert.deepEqual(navHrefs.slice(0, 5), ['#services', '#work', '#process', 'https://mothersauce.app/pricing', '#about'],
+  'nav order: Services, Work, Process, Pricing, About');
+assert.match(html, /<a href="https:\/\/mothersauce\.app\/pricing"><span class="nav-t" data-label="Pricing"><span>Pricing<\/span><\/span><\/a>/, 'nav Pricing points to full pricing page');
+for (const id of ['services', 'work', 'process', 'about', 'contact']) {
   assert.match(html, new RegExp(`<section id="${id}"`), `existing anchor #${id} kept`);
 }
 
-// Styles: version bumped, unified grid and light theme present.
-assert.match(html, /\/assets\/style\.css\?v=58/, 'style.css cache version bumped');
-assert.match(css, /\.pkgs\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, '.pkgs uses 3-column grid');
-assert.match(css, /@media \(max-width:900px\)\{\.pkgs\{grid-template-columns:1fr\}/, 'responsive stack at ≤900px');
-assert.match(css, /\[data-theme=light\] \.pkg\{/);
+// Q1: no Mother Sauce bundle claim.
+assert.ok(!/included with every build-out/i.test(html), 'Q1 bundle claim removed');
+assert.ok(!/comes with a Loaded Nacho build-out/i.test(html), 'Q1 removed from Mother Sauce description');
+const ms = (html.match(/<section id="mother-sauce"[\s\S]*?<\/section>/) || [''])[0];
+assert.match(ms, /Monthly software and website builds are priced separately/, 'Q1 replacement copy states separate pricing');
 
-console.log('loadednacho packages: ' + cards.length + ' cards, exact prices, CTAs, nav order and responsive rules pass');
+// Q3: services Web design distinguishes bespoke Custom from the $259 Launch design.
+const services = (html.match(/<section id="services"[\s\S]*?<\/section>/) || [''])[0];
+assert.ok(!/not a template/i.test(services), 'Q3 "not a template" wording removed');
+assert.match(services, /Custom builds are designed around your business, while our \$259 Launch Website uses one of our own designs\./, 'Q3 distinguishes Custom from Launch design');
+
+// Light theme and responsive rules for the new band.
+assert.match(html, /\/assets\/style\.css\?v=59/, 'style.css cache version bumped');
+assert.match(css, /\.price-band\{display:grid;grid-template-columns:minmax\(0,1\.35fr\) auto/, '.price-band is a compact two-part band');
+assert.match(css, /@media \(max-width:900px\)\{\.price-band\{grid-template-columns:1fr/, 'band stacks at ≤900px');
+assert.match(css, /@media \(max-width:760px\)\{\.price-band\{[^}]*\}/, 'phone padding rules exist');
+assert.match(css, /\[data-theme=light\] \.price-band\{/, 'light theme band rule present');
+
+console.log('loadednacho pricing handoff: nav Pricing external, band prices/CTAs, Q1/Q3 copy and responsive rules pass');
