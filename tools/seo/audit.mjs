@@ -24,8 +24,9 @@ const DESCRIPTION_MAX = 160;
 const TITLE_MAX = 65;
 const TITLE_MIN = 12;
 
-// The five sites this pipeline owns. Uptown Jerky is Wix, feast and toc never deploy.
-const SITES = ['loadednacho', 'meiji', 'cove', 'canrocks', 'rexters'];
+// The four sites this pipeline owns. Uptown Jerky is Wix, feast and toc never deploy,
+// and CanRocks is excluded from SEO on purpose (Eric, 2026-12-07).
+const SITES = ['loadednacho', 'meiji', 'cove', 'rexters'];
 
 const cfgAll = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/sites.config.json'), 'utf8'));
 
@@ -317,11 +318,25 @@ function scanPage(site, page, ctx, findings) {
   return { title, desc, types: [...types] };
 }
 
+// Use the site's own og:site_name from its pages when the config has no brand,
+// so a missing tag is proposed with the brand the rest of the site uses.
+function detectBrand(pages, fallback) {
+  const counts = new Map();
+  for (const page of pages) {
+    const src = fs.readFileSync(page.file, 'utf8');
+    const m = src.match(/<meta\b[^>]*property\s*=\s*["']og:site_name["'][^>]*>/i);
+    const value = m ? (attr(m[0], 'content') || '').trim() : '';
+    if (value) counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  if (!counts.size) return fallback;
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+}
+
 function auditSite(site) {
   const entry = cfgAll[site];
   if (!entry) throw new Error('unknown site ' + site);
   const { pubDir, base, pages } = pagesOfSite(site, entry);
-  const brand = (entry.brand || entry.worker || site).toString();
+  const brand = (entry.brand || detectBrand(pages, entry.worker || site)).toString();
   const ctx = { pubDir, base, brand };
   const out = [];
   const titles = new Map();
