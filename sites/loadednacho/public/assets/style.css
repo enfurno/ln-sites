@@ -582,34 +582,37 @@ input,select,textarea{border-radius:12px}
  .projects .proj .shot img{object-position:50% 0%!important;transition:none!important}
 }
 
-/* v53 packages: approved price sheet (Presence $199/mo, Complete $399/mo, Custom by
+/* v56 packages: approved price sheet (Presence $199/mo, Complete $399/mo, Custom by
    contact, Launch Website $259 one-time, Custom website from $1,499 one-time).
+   One 3-column grid for both rows: the two website cards share the monthly card
+   width, and the client-login note fills the sixth cell so the block stays balanced.
    Content has no .reveal class, so it stays visible with JavaScript off. */
 #contact-form[hidden]{display:none}
 #packages{scroll-margin-top:80px}
 .packages .head{margin-bottom:2.4rem}
 .pkg-row+.pkg-row{margin-top:2.8rem}
 .pkg-row-l{font-size:.72rem;text-transform:uppercase;letter-spacing:.16em;color:var(--orange);font-weight:800;margin:0 0 1rem}
-.pkgs{display:grid;gap:1.2rem}
-.pkgs-three{grid-template-columns:repeat(3,minmax(0,1fr))}
-.pkgs-two{grid-template-columns:repeat(2,minmax(0,1fr))}
-.pkg{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--bg2);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:2rem 1.8rem 1.8rem;overflow:hidden;transition:transform .35s,border-color .35s,box-shadow .35s}
-.pkg::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--c)}
-.pkg:hover,.pkg:focus-within{transform:translateY(-4px);border-color:color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 14px 34px -18px color-mix(in srgb,var(--c) 60%,transparent)}
-.pkg h3{font-size:1.5rem;margin-bottom:.35rem}
-.pkg-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .4rem;margin-bottom:.9rem}
-.pkg-price b{font-size:clamp(2rem,3.4vw,2.55rem);font-weight:800;line-height:1;letter-spacing:-.02em;white-space:nowrap;background:linear-gradient(90deg,var(--pink),var(--orange),var(--yellow));-webkit-background-clip:text;background-clip:text;color:transparent}
-.pkg-price span{color:var(--mute);font-size:.9rem;font-weight:800}
-.pkg-desc{color:var(--mute);font-size:.95rem;margin-bottom:.9rem}
-.pkg-list{list-style:none;padding:0;margin:0 0 1.6rem;display:grid;gap:.45rem}
-.pkg-list li{position:relative;padding-left:1.35rem;color:var(--ink);font-size:.92rem;line-height:1.45}
-.pkg-list li::before{content:"";position:absolute;left:0;top:.4em;width:.65em;height:.65em;border-radius:50%;background:var(--c)}
-.pkg .pkg-cta{margin-top:auto;align-self:flex-start}
-.pkg-note{margin-top:1.8rem;color:var(--mute);font-size:.9rem}
-.pkg-note a{color:var(--ink);border-bottom:1px solid color-mix(in srgb,var(--orange) 60%,transparent);font-weight:800}
+.pkgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2rem;align-items:stretch}
+.pkg{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--bg2);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:1.9rem 1.75rem 1.75rem;overflow:hidden;transition:transform .35s,border-color .35s,box-shadow .35s}
+.pkg:hover,.pkg:focus-within{transform:translateY(-3px);border-color:color-mix(in srgb,var(--c) 42%,transparent);box-shadow:0 12px 30px -22px rgba(0,0,0,.6)}
+.pkg h3{display:flex;align-items:center;gap:.55rem;font-size:1.35rem;margin-bottom:.55rem}
+.pkg h3::before{content:"";flex:none;width:.55rem;height:.55rem;border-radius:50%;background:var(--c)}
+.pkg-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .4rem;margin-bottom:1rem}
+.pkg-price b{font-size:clamp(1.85rem,2.7vw,2.3rem);font-weight:800;line-height:1;letter-spacing:-.02em;white-space:nowrap;color:var(--ink)}
+.pkg-price span{color:var(--mute);font-size:.85rem;font-weight:800}
+.pkg-desc{color:var(--mute);font-size:.93rem;line-height:1.5;padding-top:1rem;border-top:1px solid rgba(255,255,255,.09);margin-bottom:1rem}
+.pkg-list{list-style:none;padding:0;margin:0 0 1.6rem;display:grid;gap:.5rem}
+.pkg-list li{position:relative;padding-left:1.25rem;color:var(--ink);font-size:.9rem;line-height:1.45}
+.pkg-list li::before{content:"";position:absolute;left:0;top:.48em;width:.5em;height:.5em;border-radius:50%;background:var(--c)}
+.pkg .pkg-cta{margin-top:auto;align-self:stretch;justify-content:center;padding:12px 18px;font-size:.88rem}
+.pkg-note{display:flex;flex-direction:column;justify-content:center;gap:.45rem;margin:0;min-width:0;padding:1.6rem 1.5rem;border:1px dashed rgba(255,255,255,.16);border-radius:24px;color:var(--mute);font-size:.95rem;line-height:1.5}
+.pkg-note a{color:var(--ink);border-bottom:1px solid color-mix(in srgb,var(--orange) 60%,transparent);font-weight:800;align-self:flex-start}
 .pkg-note a:hover,.pkg-note a:focus-visible{color:var(--orange);border-bottom-color:var(--orange);outline:none}
-[data-theme=light] .pkg{border-color:rgba(26,20,16,.1);box-shadow:0 1px 3px rgba(60,40,20,.06)}
-@media (max-width:900px){.pkgs-three{grid-template-columns:1fr}.pkgs-two{grid-template-columns:1fr}}
+[data-theme=light] .pkg{background:var(--bg2);border-color:rgba(26,20,16,.1);box-shadow:0 1px 3px rgba(60,40,20,.06)}
+[data-theme=light] .pkg:hover,[data-theme=light] .pkg:focus-within{box-shadow:0 14px 30px -22px rgba(60,40,20,.35)}
+[data-theme=light] .pkg-desc{border-top-color:rgba(26,20,16,.1)}
+[data-theme=light] .pkg-note{border-color:rgba(26,20,16,.16)}
+@media (max-width:900px){.pkgs{grid-template-columns:1fr}}
 @media (max-width:760px){.pkg{padding:1.6rem 1.4rem 1.4rem}.packages .head{margin-bottom:1.8rem}}
 @media (prefers-reduced-motion:reduce){.pkg{transition:none}.pkg:hover,.pkg:focus-within{transform:none}}
 
