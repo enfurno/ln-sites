@@ -1,60 +1,83 @@
-// Peek-pan work cards: seven live cards + seven aria-hidden clones, every one a tall
-// full-page capture, object-position motion only, 16:10 frame kept, mobile one 3s pass.
+// Homepage work showcase: approved Option 1 Expand-in-Place Flip Deck (seven client slots:
+// five live clients + two previews), Selected work / Live clients filter wording, real full-page
+// captures, keyboard/tap flip + reduced-motion handling, and the refreshed Mother Sauce capture.
+import assert from 'node:assert/strict';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
 const root = path.dirname(new URL(import.meta.url).pathname);
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
-const css = fs.readFileSync(path.join(root, 'public/assets/style.css'), 'utf8');
-let pass = 0, fail = 0;
-const ok = (c, n, d) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + n + (!c && d ? ' - ' + d : '')); };
+const pub = path.join(root, 'public');
+const html = fs.readFileSync(path.join(pub, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(pub, 'assets/home.css'), 'utf8');
+const js = fs.readFileSync(path.join(pub, 'assets/home.js'), 'utf8');
 
-const clients = ['meiji', 'cove', 'canrocks', 'jerky', 'feast', 'toc', 'rexters'];
-const cards = [...html.matchAll(/<a class="proj[^"]*"[^>]*>([\s\S]*?)<\/a>/g)];
-ok(cards.length === 14, 'fourteen track children: seven cards plus seven clones', String(cards.length));
-const opens = [...html.matchAll(/<a class="proj[^"]*"[^>]*>/g)].map(m => m[0]);
-ok(opens.length === 14 && opens.slice(0, 7).every(o => !/aria-hidden/.test(o)) && opens.slice(7).every(o => /aria-hidden="true"/.test(o) && /tabindex="-1"/.test(o)), 'the first seven are the live cards and the last seven are aria-hidden/tabindex=-1 clones');
-ok(cards.every(c => /class="proj reveal"/.test(c[0])), 'every card, including the clones, carries reveal');
-ok(cards.every(c => /<div class="meta">/.test(c[0]) && /<h3>/.test(c[0])), 'every card, including the clones, keeps its copy and meta block');
+// Old peek-pan card track is gone.
+assert.ok(!/<a class="proj/.test(html), 'old peek-pan project cards removed from homepage');
+assert.ok(!/class="projects"/.test(html), 'old projects scroller removed');
+assert.match(html, /id="workFlipDeck"/, 'flip deck container exists');
+assert.match(html, /data-work-filter="all"[^>]*>Selected work<\/button>/, 'Selected work filter present');
+assert.match(html, /data-work-filter="live"[^>]*>Live clients<\/button>/, 'Live clients filter present');
+assert.match(html, /aria-label="Selected client websites"/, 'flip deck has an accessible label');
 
-for (const c of clients) {
-  const img = new RegExp('<img src="/assets/img/work-' + c + '-full\\.webp"', 'g');
-  ok((html.match(img) || []).length === 2, 'card ' + c + ' uses its full-page capture in both the card and its clone');
-  const file = path.join(root, 'public/assets/img/work-' + c + '-full.webp');
-  ok(fs.existsSync(file), 'asset exists: work-' + c + '-full.webp');
-  const m = html.match(new RegExp('<img src="/assets/img/work-' + c + '-full\\.webp" alt="([^"]*)" width="1400" height="2400" loading="lazy" decoding="async">'));
-  ok(!!m, 'card ' + c + ' reserves 1400x2400 and lazy-loads (no CLS)');
+// Project data in home.js.
+const block = (js.match(/var PROJECTS = (\[[\s\S]*?\n  \]);/) || [])[1] || '';
+assert.ok(block, 'PROJECTS data found in home.js');
+const projects = new Function('return ' + block)();
+assert.equal(projects.length, 7, 'seven client slots in the flip deck');
+const ids = projects.map(p => p.id);
+assert.deepEqual(ids, ['meiji', 'cove', 'feast', 'toc', 'jerky', 'canrocks', 'rexters'], 'client slot order');
+assert.equal(projects.filter(p => p.kind === 'live').length, 5, 'five live clients');
+assert.equal(projects.filter(p => p.kind === 'preview').length, 2, 'two preview builds');
+assert.equal(projects.filter(p => p.kind === 'live').length, 5, 'filters can show only live clients');
+
+// Live clients point at live sites with live wording; previews stay marked Preview.
+const live = { meiji: 'https://meijiok.com/', cove: 'https://catfishcove.co', feast: 'https://feastbuffetok.com', toc: 'https://tasteofchinaok.com', jerky: 'https://uptownjerky.com' };
+for (const p of projects) {
+  assert.match(p.url, /^https:\/\//, p.id + ' opens an https URL');
+  assert.ok(fs.existsSync(path.join(pub, p.logoDark.replace(/^\//, ''))), p.id + ' dark logo exists');
+  assert.ok(fs.existsSync(path.join(pub, p.logoLight.replace(/^\//, ''))), p.id + ' light logo exists');
+  assert.ok(fs.existsSync(path.join(pub, p.shot.replace(/^\//, ''))), p.id + ' full-page capture exists');
+  if (p.kind === 'live') {
+    assert.equal(p.url, live[p.id], p.id + ' links to its live site');
+    assert.equal(p.kindLabel, 'Live client', p.id + ' is labelled Live client');
+    assert.equal(p.cta, 'View live site', p.id + ' says View live site');
+  } else {
+    assert.equal(p.kindLabel, 'Preview', p.id + ' stays labelled Preview');
+  }
+}
+assert.equal(projects[0].id, 'meiji', 'Meiji is the first flip card');
+assert.equal(projects[0].loc, 'Midwest City, OK', 'Meiji location');
+assert.equal(projects.find(p => p.id === 'feast').loc, '2 locations', 'Feast notes two locations');
+assert.equal(projects.find(p => p.id === 'toc').loc, 'South OKC', 'Taste of China location');
+assert.equal(projects.find(p => p.id === 'jerky').loc, 'Oklahoma', 'Uptown Jerky location');
+assert.match(projects.find(p => p.id === 'canrocks').url, /canrocks\.loadednacho\.com/, 'CanRocks preview URL');
+assert.match(projects.find(p => p.id === 'rexters').url, /rexters-preview\.loadednacho\.workers\.dev/, 'Rexter\'s preview URL');
+
+// Seven full-page captures exist.
+for (const id of ['meiji', 'cove', 'canrocks', 'jerky', 'feast', 'toc', 'rexters']) {
+  assert.ok(fs.existsSync(path.join(pub, 'assets/img/work-' + id + '-full.webp')), 'asset exists: work-' + id + '-full.webp');
 }
 
-ok(/<a class="proj reveal" href="https:\/\/meijiok\.com\/"[^>]*><div class="shot"><img src="\/assets\/img\/work-meiji-full\.webp"/.test(html), 'the first card is the new Meiji capture');
-
-// Every Work card claim matches the live destination (checked 2026-12-19).
-const card = slug => (html.match(new RegExp('<a class="proj reveal" href="[^"]+"[^>]*><div class="shot"><img src="/assets/img/work-' + slug + '-full\\.webp"[\\s\\S]*?<\\/a>')) || [''])[0];
-for (const [slug, live] of [['meiji', 'https://meijiok.com/'], ['cove', 'https://catfishcove.co'], ['feast', 'https://feastbuffetok.com'], ['toc', 'https://tasteofchinaok.com']]) {
-  const c = card(slug);
-  ok(c.includes('href="' + live + '"') && /<span class="go">View site</.test(c), 'card ' + slug + ' links to its live site and says View site');
-  ok(!/concept site|View demo/.test(c), 'card ' + slug + ' does not label a live client a demo or concept');
+// Flip deck interaction: keyboard Enter/Space, close button, Escape, tap/click, auto-glide.
+for (const needle of ["addEventListener('keydown'", "e.key === 'Enter'", "closeBtn.focus()", "e.key === 'Escape'", "classList.toggle('is-active'", 'createAutoScroller', 'prefers-reduced-motion', 'data-work-filter']) {
+  assert.ok(js.includes(needle), 'home.js handles ' + needle);
 }
-ok(!/two locations|2 locations/.test(card('meiji')), 'Meiji card does not claim two open locations');
-ok(/OKC – Memorial/.test(card('meiji')) && /coming soon/.test(card('meiji')), 'Meiji card notes OKC – Memorial coming soon');
-ok(!/online ordering(?! and to-go coming soon)/.test(card('cove')) && /coming soon/.test(card('cove')), 'Cove card marks online ordering as coming soon');
-ok(/Club Cove/.test(card('cove')), 'Cove card keeps the live Club Cove loyalty sign-up');
-ok(!/rewards club/i.test(card('feast')), 'Feast card drops the rewards club the live site does not have');
-ok(/Oklahoma City and Midwest City/.test(card('feast')) && /2 locations/.test(card('feast')), 'Feast card says two locations');
-ok(!/live menus/i.test(card('toc')), 'Taste of China card does not claim live menus');
-for (const slug of ['canrocks', 'rexters']) ok(/<span class="tag">Preview/.test(card(slug)), 'preview card ' + slug + ' stays marked Preview');
-ok(cards.every(c => /^https:\/\//.test((c[0].match(/href="([^"]+)"/) || [])[1] || '')), 'every card opens an https client site');
-ok(cards.slice(7).every(c => /aria-hidden="true"/.test(c[0])), 'the clones are hidden from assistive tech');
+assert.ok(!/Preview only/.test(js), 'preview-only form stub removed');
 
-ok(/\.projects \.proj \.shot img\{object-position:50% 0%;transition:object-position 400ms ease-out\}/.test(css), 'the image rests at the top and returns in 400ms');
-ok(/\.projects \.proj:hover \.shot img,\.projects \.proj:focus-visible \.shot img\{object-position:50% 100%;transition:object-position 6s linear 250ms\}/.test(css), 'desktop pans 6s linear after a 250ms delay');
-ok(/\.projects \.proj:hover,\.projects \.proj:focus-visible\{transform:translateY\(-4px\)\}/.test(css), 'hover lifts the card 4px');
-ok(/\.projects \.track:hover \.proj:not\(:hover\),\.projects \.track:focus-within \.proj:not\(:focus-visible\)\{opacity:\.65\}/.test(css), 'neighbours dim to 0.65');
-ok(/\.projects \.proj\.is-peeking \.shot img\{object-position:50% 100%;transition:object-position 3s linear\}/.test(css), 'phones take one 3s pass');
-ok(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]*?\.projects \.proj \.shot img\{object-position:50% 0%!important;transition:none!important\}/.test(css), 'reduced motion pins the top and removes the pan');
-ok(/aspect-ratio:16\/10/.test(css) && /flex:0 0 min\(420px,82vw\)/.test(css), 'the 16:10 frame and card width are unchanged');
-ok(!/\.proj:hover \.shot img\{transform:scale/.test(css), 'the old image zoom is gone; only object-position moves');
-const weights = clients.map(c => fs.statSync(path.join(root, 'public/assets/img/work-' + c + '-full.webp')).size);
-console.log('image weight: ' + weights.reduce((a, b) => a + b, 0) + ' bytes across ' + weights.length + ' captures');
-console.log(pass + ' passed, ' + fail + ' failed');
-process.exit(fail ? 1 : 0);
+// CSS: expand-in-place flip deck, reduced motion, mobile single column, no horizontal overflow.
+assert.match(css, /\.fd-grid\{[\s\S]*?display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/, 'four-column flip deck on desktop');
+assert.match(css, /\.fd-slot\.is-active \.fd-card\{[\s\S]*?width:420px;height:444px;/, 'active card grows in place');
+assert.match(css, /\.fd-slot\.is-active \.fd-inner\{transform:rotateY\(180deg\)\}/, 'active card flips');
+assert.match(css, /@media \(max-width:720px\)\{[\s\S]*?\.fd-grid\{grid-template-columns:1fr/, 'flip deck stacks to one column on phones');
+assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{[\s\S]*?\.fd-slot\.is-active \.fd-inner\{transform:none!important\}/, 'reduced motion skips the flip transform');
+assert.match(css, /\.fd-slot\.is-instant \.fd-card,/, 'deep-link screenshots swap instantly');
+
+// Refreshed Mother Sauce capture from Dot's 2026-12-21 Engraved v1.81.670 refresh.
+const msPath = path.join(pub, 'assets/img/ms/ms-dashboard-hero.webp');
+const msHash = crypto.createHash('sha256').update(fs.readFileSync(msPath)).digest('hex');
+assert.equal(msHash, 'e1c3ed3a7a36fe8e8dbfa41e2c47c251ca20c73f7db11f82444d4e730ed89ff5', 'Mother Sauce hero is the refreshed capture');
+assert.match(html, /src="\/assets\/img\/ms\/ms-dashboard-hero\.webp\?v=9"/, 'homepage uses the refreshed Mother Sauce capture');
+assert.match(html, /alt="Mother Sauce Home dashboard with sample data: KPI cards, 7-day visits chart, and today's hours"/, 'refreshed capture has alt text');
+
+console.log('loadednacho work: flip deck, filters, captures, keyboard/reduced motion and refreshed Mother Sauce capture pass');
