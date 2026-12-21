@@ -386,7 +386,7 @@
   });
 
   document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape' && activeSlot){
+    if(e.key === 'Escape' && activeSlot && (!modal || !modal.open)){
       var prevFront = activeSlot.querySelector('.fd-front');
       activeDemoMode = 'live';
       setSlotActive(null, 'live', false);
@@ -439,11 +439,11 @@
   var rxClose = document.getElementById('rxClose');
   var lastRxTrigger = null;
   function openReport(key, trigger){
-    if(!REPORTS[key]) return;
+    if(!REPORTS[key] || !modal) return;
     lastRxTrigger = trigger || null;
     rxTitle.textContent = REPORTS[key].title;
     rxBody.innerHTML = REPORTS[key].html;
-    modal.hidden = false;
+    if(!modal.open && modal.showModal) modal.showModal();
     rxClose.focus();
   }
   document.querySelectorAll('[data-rx]').forEach(function(b){
@@ -452,12 +452,20 @@
     });
   });
   function closeModal(){
-    modal.hidden = true;
-    if(lastRxTrigger && lastRxTrigger.focus) lastRxTrigger.focus();
+    if(modal && modal.open) modal.close();
   }
   if(rxClose) rxClose.addEventListener('click', closeModal);
-  if(modal) modal.addEventListener('click', function(e){ if(e.target === modal) closeModal(); });
-  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && !modal.hidden) closeModal(); });
+  if(modal){
+    modal.addEventListener('click', function(e){ if(e.target === modal) closeModal(); });
+    modal.addEventListener('cancel', function(e){
+      e.preventDefault();
+      closeModal();
+    });
+    modal.addEventListener('close', function(){
+      if(lastRxTrigger && lastRxTrigger.focus) lastRxTrigger.focus();
+      lastRxTrigger = null;
+    });
+  }
 
   /* Optional deep-link ?openRx=reach|seafood|ai|bot for direct review inspection */
   try{

@@ -31,6 +31,43 @@ assert.equal(projects.filter(p => p.kind === 'live').length, 5, 'five live clien
 assert.equal(projects.filter(p => p.kind === 'preview').length, 2, 'two preview builds');
 assert.equal(projects.filter(p => p.kind === 'live').length, 5, 'filters can show only live clients');
 
+// Filtering actually hides preview cards and restores all seven slots.
+const filterSrc = (js.match(/function applyWorkFilter\(mode\)\{[\s\S]*?\n  \}/) || [''])[0];
+assert.ok(filterSrc, 'applyWorkFilter found in home.js');
+{
+  const slots = projects.map(p => {
+    const classes = new Set();
+    return {
+      id: p.id,
+      getAttribute: n => n === 'data-kind' ? p.kind : null,
+      classList: {
+        toggle: (name, force) => { if (force) classes.add(name); else classes.delete(name); },
+        contains: name => classes.has(name)
+      }
+    };
+  });
+  const buttons = ['all', 'live'].map(mode => {
+    const attrs = { 'data-work-filter': mode };
+    return { getAttribute: n => attrs[n], setAttribute: (n, v) => { attrs[n] = v; } };
+  });
+  const deck = { querySelectorAll: sel => sel === '.fd-slot' ? slots : [] };
+  const applyWorkFilter = new Function('fBtns', 'deckWrap', 'setSlotActive', filterSrc + '; return applyWorkFilter;')(buttons, deck, () => {});
+  applyWorkFilter('live');
+  assert.deepEqual(
+    slots.filter(s => !s.classList.contains('is-hidden')).map(s => s.id),
+    projects.filter(p => p.kind === 'live').map(p => p.id),
+    'Live clients keeps only the five live client cards visible'
+  );
+  assert.equal(buttons.find(b => b.getAttribute('data-work-filter') === 'live').getAttribute('aria-pressed'), 'true', 'Live clients filter pressed');
+  applyWorkFilter('all');
+  assert.deepEqual(
+    slots.filter(s => !s.classList.contains('is-hidden')).map(s => s.id),
+    ids,
+    'Selected work restores all seven cards'
+  );
+  assert.equal(buttons.find(b => b.getAttribute('data-work-filter') === 'all').getAttribute('aria-pressed'), 'true', 'Selected work filter pressed');
+}
+
 // Live clients point at live sites with live wording; previews stay marked Preview.
 const live = { meiji: 'https://meijiok.com/', cove: 'https://catfishcove.co', feast: 'https://feastbuffetok.com', toc: 'https://tasteofchinaok.com', jerky: 'https://uptownjerky.com' };
 for (const p of projects) {
@@ -64,6 +101,12 @@ for (const needle of ["addEventListener('keydown'", "e.key === 'Enter'", "closeB
   assert.ok(js.includes(needle), 'home.js handles ' + needle);
 }
 assert.ok(!/Preview only/.test(js), 'preview-only form stub removed');
+
+// Report modal uses a native dialog and the deck Escape handler yields while it is open.
+assert.match(html, /<dialog class="modal" id="rxModal"/, 'report modal is a native dialog');
+assert.ok(js.includes('modal.showModal') && js.includes('modal.close()'), 'report dialog opens and closes natively');
+assert.match(js, /if\(e\.key === 'Escape' && activeSlot && \(!modal \|\| !modal\.open\)\)/, 'deck Escape ignores Escape while a report is open');
+assert.match(css, /@media \(max-width:1120px\)\{[\s\S]*?nav\.ln-nav,\.head-acts \.btn\{display:none\}/, 'desktop header collapses to the drawer by 1120px');
 
 // CSS: expand-in-place flip deck, reduced motion, mobile single column, no horizontal overflow.
 assert.match(css, /\.fd-grid\{[\s\S]*?display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/, 'four-column flip deck on desktop');

@@ -771,10 +771,11 @@ footer.ln-foot{
 
 /* ---------- Report Modal ---------- */
 .modal{
-  position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:20px;
-  background:rgba(10,7,12,.76);backdrop-filter:blur(6px);
+  position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;
+  padding:20px;background:transparent;color:var(--ink);z-index:120;
 }
-.modal[hidden]{display:none}
+.modal[open]{display:grid;place-items:center}
+.modal::backdrop{background:rgba(10,7,12,.76);backdrop-filter:blur(6px)}
 .modal-card{
   width:min(620px,100%);max-height:88vh;overflow:auto;
   background:var(--card);border:1px solid var(--line-hi);border-radius:20px;
@@ -824,10 +825,12 @@ footer.ln-foot{
   .metric:nth-child(2){border-right:0;padding-right:0}
   .foot-grid{grid-template-columns:1fr 1fr}
 }
-@media (max-width:860px){
+@media (max-width:1120px){
   nav.ln-nav,.head-acts .btn{display:none}
   .burger{display:grid;place-items:center}
   .head-acts{margin-left:auto}
+}
+@media (max-width:860px){
   .svc-grid{grid-template-columns:1fr}
 }
 @media (max-width:720px){

@@ -64,7 +64,7 @@ assert.ok(!/not a template/i.test(services), 'Q3 "not a template" wording remove
 assert.match(services, /Custom builds are designed around your business, while our \$259 Launch Website uses one of our own designs\./, 'Q3 distinguishes Custom from Launch design');
 
 // Light theme and responsive rules for the new band.
-assert.match(html, /\/assets\/home\.css\?v=1/, 'home.css cache version bumped');
+assert.match(html, /\/assets\/home\.css\?v=2/, 'home.css cache version bumped');
 assert.match(css, /\.price-band\{[\s\S]*?display:grid;grid-template-columns:1\.15fr \.85fr/, '.price-band is a compact two-part band');
 assert.match(css, /@media \(max-width:1060px\)\{[\s\S]*?\.price-band/, 'band stacks at tablet width');
 assert.match(css, /@media \(max-width:560px\)\{[\s\S]*?\.price-band,[^{]*\{[^}]*\}/, 'phone padding rules exist');
