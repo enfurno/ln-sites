@@ -17,11 +17,18 @@ assert.ok(!/class="[^"]*\bpkg-cta\b/.test(html), 'no legacy pkg CTA markup remai
 // Compact pricing handoff band exists with the approved ranges.
 const section = (html.match(/<section id="pricing"[\s\S]*?<\/section>/) || [''])[0];
 assert.ok(section, '#pricing handoff section exists');
-assert.match(section, /Mother Sauce monthly plans start at <b>\$199<\/b> a month\./, 'monthly plans from $199');
-assert.match(section, /Launch Websites are <b>\$259<\/b> one time,/, 'Launch Websites $259 one time');
-assert.match(section, /Custom websites start at <b>\$1,499<\/b>\./, 'Custom websites from $1,499');
-assert.match(section, /Launch Website hosting is billed separately\./, 'Launch hosting billed separately without a rate');
-assert.ok(!/hosting[^.]*\$| \$[0-9]+[^.]*hosting/i.test(section), 'no published hosting rate');
+assert.match(section, /<h2 id="price-h">Plans, builds, and hosting\.<\/h2>/, 'technical heading');
+assert.ok(!/fully loaded/i.test(section), 'no "fully loaded" in pricing band');
+assert.ok(!/fixed prices|straight prices/i.test(section), 'no "fixed/straight prices" heading');
+assert.match(section, /Mother Sauce software starts at <b>\$199<\/b> a month\. Launch Website builds are <b>\$259<\/b> one time, with hosting at <b>\$19<\/b> a month\. Custom websites start at <b>\$1,499<\/b>\./, 'approved pricing lede');
+assert.match(section, /Launch Website hosting is billed separately\. Custom website hosting and domain are quoted in your written scope\. All plans, limits, and add-ons live on one canonical pricing page\./, 'approved disclaimer copy');
+const rows = [...section.matchAll(/<div class="p-row"><span>([^<]+)<\/span><b>([^<]+)<\/b><\/div>/g)].map(m => [m[1], m[2]]);
+assert.deepEqual(rows, [
+  ['Mother Sauce monthly software', 'From $199 / mo'],
+  ['Launch Website build', '$259 one time'],
+  ['Launch Website hosting', '$19 / mo'],
+  ['Custom website build', 'From $1,499 once'],
+], 'four approved pricing rows in order');
 assert.ok(!/works on any plan|without a monthly plan/i.test(section), 'no unconfirmed plan/website combination promise');
 
 // Primary CTA hands off to the full pricing page; secondary stays #contact.
