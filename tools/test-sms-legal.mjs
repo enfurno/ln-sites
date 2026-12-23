@@ -31,7 +31,11 @@ const isNoindex = html => /<meta[^>]*\bname\s*=\s*["']robots["'][^>]*\bcontent\s
   const html = read(p);
   assert.match(html, /<link rel="canonical" href="https:\/\/loadednacho\.com\/sms-agreement">/, p + ': canonical URL');
   assert.match(html, /<title>SMS Text Messaging Addendum \| Loaded Nacho<\/title>/, p + ': title');
-  assert.match(html, /Version 1\.0 · December 23, 2026/, p + ': version line');
+  assert.match(html, /Version 1\.1 · December 23, 2026/, p + ': version line');
+  assert.match(html, /2\.1 <strong>Authorized representative and right legal entity\.<\/strong>/, p + ': 2.1 entity rule');
+  assert.match(html, /Each location is registered under its own business account \(its operating legal entity and EIN\)\./, p + ': per-location business account rule');
+  assert.match(html, /Location \/ brand and trade name or DBA \(if different\)/, p + ': Appendix A location/DBA row');
+  assert.match(html, /The entity documents supplied for this location are true and belong to the legal entity that operates this location/, p + ': Appendix A certification 7');
   assert.match(html, /<h2>1\. Texting service and roles<\/h2>/, p + ': section 1');
   assert.match(html, /<h2>11\. Client acceptance<\/h2>/, p + ': section 11');
   assert.match(html, /<h2>Appendix C — Prohibited content and conduct reminder<\/h2>/, p + ': Appendix C');
