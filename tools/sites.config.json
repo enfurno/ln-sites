@@ -166,7 +166,8 @@
     "pages_200": [
       "/",
       "/contact",
-      "/privacy"
+      "/privacy",
+      "/terms"
     ],
     "module_pages": {
       "/careers": "applications",
@@ -217,7 +218,8 @@
     "pages_200": [
       "/",
       "/privacy",
-      "/security"
+      "/security",
+      "/sms-agreement"
     ],
     "pages_redirect": {
       "/mother-sauce": "https://mothersauce.app/",

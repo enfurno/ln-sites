@@ -52,6 +52,7 @@ jobs:
           node sites/loadednacho/test-packages.mjs
           node sites/loadednacho/test-submit.mjs
           node tools/test-privacy-notices.mjs
+          node tools/test-sms-legal.mjs
           node tools/test-js-off-forms.mjs
           node tools/test-email-notice.mjs
           node tools/test-a11y.mjs
