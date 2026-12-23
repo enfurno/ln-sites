@@ -130,6 +130,19 @@ for (const f of ['index.html', 'privacy.html', 'terms.html', 'security.html', 's
   }
 }
 
+// 5b. Meiji Privacy SMS disclosures
+{
+  const p = 'sites/meiji/public/privacy.html';
+  const html = read(p);
+  assert.ok(html.includes('id="text-messages"'), p + ': SMS section anchor');
+  assert.ok(html.includes('<strong>' + NO_SALE + '</strong>'), p + ': required no-sale/share sentence');
+  assert.match(html, /Twilio and the mobile carriers/, p + ': provider disclosure');
+  assert.match(html, /Loaded Nacho, which operates this website and the texting service for Meiji/, p + ': Loaded Nacho disclosure');
+  assert.match(html, /Reply STOP to opt out or HELP for help/, p + ': opt-out and help');
+  assert.match(html, /Consent is not a condition of purchase\./, p + ': consent not a condition');
+  assert.match(html, /Effective date: December 23, 2026/, p + ': effective date');
+}
+
 // 6. Sitemaps and smoke config include the new live URLs
 {
   assert.match(read('sites/loadednacho/public/sitemap.xml'), /https:\/\/loadednacho\.com\/sms-agreement/, 'loadednacho sitemap lists /sms-agreement');
