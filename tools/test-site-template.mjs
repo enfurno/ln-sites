@@ -96,9 +96,12 @@ for (const [what, needle] of [['phone', PHONE], ['phone digits', '4055550123'], 
 
 // 4. Run the generated worker. ASSETS serves the built page, mocked portal fetch serves payload + menu.
 let portalCalls = [];
+let submitCalls = [];
+let submitReply = () => new Response(JSON.stringify({ ok: true, id: 123 }), { status: 201, headers: { 'content-type': 'application/json' } });
 const env = (site, menuData) => {
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     const u = String(url);
+    if (u.includes('/api/site-submit/')) { submitCalls.push({ url: u, init }); return submitReply(u, init); }
     portalCalls.push(u);
     if (u.includes('/api/site/')) return site ? new Response(JSON.stringify(site), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
     if (u.includes('/api/menu/')) return menuData ? new Response(JSON.stringify(menuData), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
@@ -106,17 +109,24 @@ const env = (site, menuData) => {
   };
   return {
     SITE_SUBMIT_URL: 'https://portal.example',
+    SITE_SUBMIT_SECRET: JSON.stringify({ current: 'test-secret-current', previous: '' }),
     ASSETS: { fetch: async () => new Response(builtHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) },
   };
 };
 let seq = 0;
-async function serve(site, menuData, pathname = '/') {
+async function serve(site, menuData, pathname = '/', init) {
   const url = pathToFileURL(path.join(siteDir, 'worker.js')).href + '?case=' + (++seq);
   const mod = await import(url);
-  const res = await mod.default.fetch(new Request('https://test-site.loadednacho.com' + pathname), env(site, menuData), { waitUntil() {} });
+  const res = await mod.default.fetch(new Request('https://test-site.loadednacho.com' + pathname, init), env(site, menuData), { waitUntil() {} });
   return { status: res.status, html: await res.text() };
 }
 const count = (s, re) => (s.match(re) || []).length;
+const popupPayload = (over = {}) => payload({
+  loyalty_popup: {
+    on: true, style: 'center', heading: 'Sweet deals', body: 'Get our news.', button: 'Sign me up', success: 'Thanks for joining!',
+    show_on_entry: true, show_on_repeat: false, ...over,
+  },
+});
 
 {
   portalCalls = [];
@@ -175,6 +185,133 @@ for (const mod of SECTION_MODULES) {
   const r = await serve(payload(), menu('Changed Bowl', '$99.00'));
   assert.ok(r.html.includes('Changed Bowl') && r.html.includes('$99.00'), 'changed menu appears');
   assert.ok(!r.html.includes(MENU_NAME) && !r.html.includes(MENU_PRICE), 'old menu gone');
+}
+
+// 5. Reviews: render selected reviews, cap at 6, escape, safe source links, off/empty remove the section.
+{
+  const reviews = [
+    { id: '1', author: 'A <b>Guest</b>', stars: 5, text: 'Lovely <script>alert(1)</script> spot.', source: 'google', source_url: 'https://maps.google.com/?cid=1', date: '2026-12-01' },
+    { id: '2', author: 'Manual Reviewer', stars: 4, text: 'Manual quote', source: 'Yelp', source_url: 'http://insecure.example/1', date: '' },
+    { id: '3', author: 'Three', stars: 3, text: 'Third', source: 'Google', source_url: 'javascript:alert(1)' },
+    { id: '4', author: 'Four', stars: 2, text: 'Fourth', source: 'Google', source_url: null },
+    { id: '5', author: 'Five', stars: 1, text: 'Fifth', source: 'Google', source_url: null },
+    { id: '6', author: 'Six', stars: 5, text: 'Sixth', source: 'Google', source_url: null },
+    { id: '7', author: 'Seven', stars: 5, text: 'Seventh should be dropped', source: 'Google', source_url: null },
+  ];
+  const r = await serve(payload({ reviews }), menu());
+  assert.equal(count(r.html, /<article class="review">/g), 6, 'reviews capped at 6');
+  assert.ok(!r.html.includes('Seventh should be dropped'), '7th review dropped');
+  assert.ok(r.html.includes('Lovely &lt;script&gt;alert(1)&lt;/script&gt; spot.'), 'review text escaped');
+  assert.ok(!r.html.includes('<script>alert(1)</script>'), 'raw review script not injected');
+  assert.ok(r.html.includes('A &lt;b&gt;Guest&lt;/b&gt;'), 'author escaped');
+  assert.ok(r.html.includes('href="https://maps.google.com/?cid=1"'), 'https source linked');
+  assert.ok(!r.html.includes('insecure.example') && !r.html.includes('javascript:alert'), 'unsafe source URL never rendered');
+  assert.ok(r.html.includes('Google review') && r.html.includes('Yelp'), 'source labels rendered');
+  assert.ok(r.html.includes('role="img" aria-label="5 out of 5 stars"'), 'rating has accessible label');
+
+  const empty = await serve(payload({ reviews: [] }), menu());
+  assert.ok(!empty.html.includes('data-ln-mod="reviews"') && !empty.html.includes('id="reviews"'), 'empty reviews remove whole section');
+  const off = await serve(payload({ modules: { ...Object.fromEntries(SECTION_MODULES.map(k => [k, k !== 'reviews'])), reviews: false } }), menu());
+  assert.ok(!off.html.includes('data-ln-mod="reviews"'), 'reviews module off removes section');
+}
+
+// 6. Loyalty popup: markup only when enabled, styles, escaping, defaults, client script.
+{
+  const on = await serve(popupPayload(), menu());
+  assert.ok(on.html.includes('data-ln-lp') && on.html.includes('data-style="center"'), 'popup markup present when enabled');
+  assert.ok(on.html.includes('id="ln-lp-title"') && on.html.includes('data-ln-lp-form'), 'dialog and form present');
+  assert.ok(on.html.includes('data-show-entry="1"') && on.html.includes('data-show-repeat="0"'), 'show flags rendered');
+  assert.ok(on.html.includes('Sweet deals') && on.html.includes('Sign me up'), 'popup copy from payload');
+  assert.ok(on.html.includes('name="website"') && on.html.includes('name="elapsed"'), 'honeypot and elapsed fields');
+  assert.ok(on.html.includes('action="/api/loyalty"'), 'form posts same-origin');
+  assert.ok(on.html.includes('<input type="hidden" name="location" value="main">'), 'single location submitted without a select');
+  const multi = await serve(payload({
+    locations: [
+      { slug: 'main', name: 'Downtown', status: 'open', address: ADDRESS, phone: PHONE, email: EMAIL, hours: hours(), holidays: [], specials: [] },
+      { slug: 'north', name: 'North Side', status: 'open', address: ADDRESS, phone: PHONE, email: EMAIL, hours: hours(), holidays: [], specials: [] },
+    ],
+    loyalty_popup: popupPayload().loyalty_popup,
+  }), menu());
+  assert.ok(multi.html.includes('<option value="main">Downtown</option>') && multi.html.includes('<option value="north">North Side</option>'), 'multi-location select from payload');
+  assert.ok(!builtHtml.includes('test-secret-current') && !builtHtml.includes('portal.example'), 'secret and portal host absent from built HTML');
+  assert.ok(on.html.includes('<script src="/ln-popup.js?v=1" defer></script>'), 'popup client script included');
+
+  const birthday = await serve(popupPayload({ style: 'birthday' }), menu());
+  assert.ok(birthday.html.includes('ln-lp--birthday') && birthday.html.includes('data-ln-lp-open'), 'birthday trigger present');
+  const corner = await serve(popupPayload({ style: 'corner' }), menu());
+  assert.ok(corner.html.includes('ln-lp--corner'), 'corner style renders');
+
+  const escaped = await serve(popupPayload({ heading: '<img src=x onerror=1>', body: '<b>body</b>', button: '<i>Go</i>', success: '<u>Done</u>' }), menu());
+  assert.ok(escaped.html.includes('&lt;img src=x onerror=1&gt;') && !escaped.html.includes('<img src=x onerror=1>'), 'popup heading escaped');
+  assert.ok(escaped.html.includes('&lt;b&gt;body&lt;/b&gt;') && escaped.html.includes('&lt;i&gt;Go&lt;/i&gt;') && escaped.html.includes('&lt;u&gt;Done&lt;/u&gt;'), 'popup copy escaped');
+
+  const defaults = await serve(popupPayload({ heading: '', body: '', button: '', success: '' }), menu());
+  assert.ok(defaults.html.includes('Join the club') && defaults.html.includes('Sign up for specials, events and news.'), 'popup fallback copy');
+
+  const off = await serve(payload({ loyalty_popup: { on: false, style: 'center' } }), menu());
+  assert.ok(!off.html.includes('data-ln-lp'), 'popup off renders no markup');
+  const modOff = await serve(popupPayload(), menu());
+  // modules.loyalty false only, popup config still on
+  const noMod = await serve(payload({ modules: { ...Object.fromEntries(SECTION_MODULES.map(k => [k, k !== 'loyalty'])), loyalty: false }, loyalty_popup: { on: true, style: 'center' } }), menu());
+  assert.ok(!noMod.html.includes('data-ln-lp'), 'modules.loyalty false hides popup');
+
+  const js = await serve(popupPayload(), menu(), '/ln-popup.js');
+  assert.equal(js.status, 200);
+  assert.ok(js.html.includes('ms_lp_seen:') && js.html.includes('ms_lp_joined:') && js.html.includes('ln_preview'), 'client script has storage keys and preview guard');
+  assert.ok(!js.html.includes('test-secret-current') && !js.html.includes('/api/site-submit'), 'client script has no secret or direct Mother Sauce call');
+}
+
+// 7. /api/loyalty proxy: validation, honeypot, forwarding with secret, error mapping.
+{
+  const post = (body) => serve(payload(), menu(), '/api/loyalty', { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const good = { name: 'Pat Guest', email: 'pat@example.com', phone: '(405) 555-0100', birthday: '1990-05-04', location: 'main', consent: true, website: '', elapsed: 5000 };
+
+  const wrongMethod = await serve(payload(), menu(), '/api/loyalty');
+  assert.equal(wrongMethod.status, 405, 'GET /api/loyalty rejected');
+
+  submitCalls = [];
+  const bad = await post({ ...good, email: 'nope' });
+  assert.equal(bad.status, 400, 'invalid email rejected');
+  assert.equal(submitCalls.length, 0, 'nothing forwarded on validation error');
+
+  const noConsent = await post({ ...good, consent: false });
+  assert.equal(noConsent.status, 400, 'missing consent rejected');
+  assert.equal(submitCalls.length, 0);
+
+  const honeypot = await post({ ...good, website: 'http://spam.example' });
+  assert.equal(honeypot.status, 200);
+  assert.equal(JSON.parse(honeypot.html).ok, true);
+  assert.equal(submitCalls.length, 0, 'honeypot dropped without forwarding');
+
+  const big = await post({ ...good, name: 'x'.repeat(9000) });
+  assert.equal(big.status, 413, 'oversized body rejected');
+
+  submitCalls = [];
+  submitReply = () => new Response(JSON.stringify({ ok: true, id: 77 }), { status: 201, headers: { 'content-type': 'application/json' } });
+  const ok = await post(good);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(JSON.parse(ok.html), { ok: true });
+  assert.equal(submitCalls.length, 1, 'forwarded once');
+  const call = submitCalls[0];
+  assert.equal(call.url, 'https://portal.example/api/site-submit/v1/loyalty-member');
+  assert.equal(call.init.method, 'POST');
+  assert.equal(call.init.headers.authorization, 'Bearer test-secret-current', 'current secret sent server-side');
+  assert.ok(call.init.headers['idempotency-key'], 'idempotency key sent');
+  const sent = JSON.parse(call.init.body);
+  assert.equal(sent.site, 'test-site');
+  assert.equal(sent.data.email, 'pat@example.com');
+  assert.equal(sent.data.location, 'main');
+  assert.equal(sent.data.consent, true);
+  assert.equal(sent.data.birthday, '1990-05-04');
+
+  submitReply = () => new Response(JSON.stringify({ ok: false, error: 'Please check the form.' }), { status: 400, headers: { 'content-type': 'application/json' } });
+  const upstream400 = await post(good);
+  assert.equal(upstream400.status, 400, 'upstream 400 maps to 400');
+  assert.equal(JSON.parse(upstream400.html).error, 'Please check the form.');
+
+  submitReply = () => new Response('{}', { status: 429, headers: { 'content-type': 'application/json' } });
+  const upstream429 = await post(good);
+  assert.equal(upstream429.status, 429, 'upstream 429 maps to 429');
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -171,7 +171,9 @@ export function buildIndexHtml({ slug, tokens, base }) {
 ${mainSections}
 </main>
 ${footer}
+<div data-ln-loyalty-popup></div>
 <script src="/ln-hours.js?v=1" defer></script>
+<script src="/ln-popup.js?v=1" defer></script>
 </body>
 </html>
 `;
