@@ -298,18 +298,273 @@ function lntMenuHtml(menu) {
   }).join('');
 }
 
-function lntReviewsHtml(data) {
+function lntReviewsList(data) {
+  const mods = data && data.modules;
+  if (mods && mods.reviews === false) return [];
   const loc = lnbrPick(data, '');
   const list = Array.isArray(data && data.reviews) ? data.reviews : (loc && Array.isArray(loc.reviews) ? loc.reviews : []);
+  return list.filter(r => r && (r.text || r.author));
+}
+function lntReviewsHtml(data) {
+  const list = lntReviewsList(data);
   if (!list.length) return '';
   return list.slice(0, 6).map(r => {
     const stars = Math.max(0, Math.min(5, Math.round(+r.stars || +r.rating || 0)));
     const starText = stars ? '★'.repeat(stars) + '☆'.repeat(5 - stars) : '';
-    return '<article class="review">' + (starText ? '<div class="review-stars" aria-label="' + stars + ' out of 5 stars">' + starText + '</div>' : '') +
-      '<p class="review-text">' + lntEsc(r.text || r.body || '') + '</p>' +
-      (r.author ? '<div class="review-author">' + lntEsc(r.author) + '</div>' : '') + '</article>';
+    const text = String(r.text || r.body || '').trim();
+    const author = String(r.author || '').trim();
+    const sourceRaw = String(r.source || '').trim();
+    const sourceLabel = sourceRaw ? (/^google$/i.test(sourceRaw) ? 'Google review' : sourceRaw) : '';
+    const urlRaw = String(r.source_url || '').trim();
+    const url = /^https:\/\//i.test(urlRaw) ? urlRaw : '';
+    const sourceHtml = sourceLabel
+      ? (url ? '<a class="review-source" href="' + lntEsc(url) + '" target="_blank" rel="noopener noreferrer">' + lntEsc(sourceLabel) + '</a>' : '<span class="review-source">' + lntEsc(sourceLabel) + '</span>')
+      : '';
+    const dateRaw = String(r.date || '').trim();
+    const dateHtml = dateRaw ? '<span class="review-date">' + lntEsc(dateRaw) + '</span>' : '';
+    return '<article class="review">' +
+      (starText ? '<div class="review-stars" role="img" aria-label="' + stars + ' out of 5 stars">' + starText + '</div>' : '') +
+      (text ? '<blockquote class="review-text">' + lntEsc(text) + '</blockquote>' : '') +
+      (author ? '<div class="review-author">' + lntEsc(author) + '</div>' : '') +
+      ((sourceHtml || dateHtml) ? '<div class="review-meta">' + sourceHtml + dateHtml + '</div>' : '') +
+      '</article>';
   }).join('');
 }
+
+const LNT_LP_DEFAULTS = {
+  heading: 'Join the club',
+  body: 'Sign up for specials, events and news.',
+  button: 'Join',
+  success: 'You are in. Thanks for joining!',
+};
+const LNT_LP_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20 8h-2.6c.3-.5.6-1.1.6-1.8C18 4.5 16.5 3 14.5 3c-1.2 0-2.2.6-2.5 1.4C11.7 3.6 10.7 3 9.5 3 7.5 3 6 4.5 6 6.2c0 .7.3 1.3.6 1.8H4a2 2 0 0 0-2 2v2h9V8h2v4h9V10a2 2 0 0 0-2-2zM4 12v7a2 2 0 0 0 2 2h5v-9H4zm9 9h5a2 2 0 0 0 2-2v-7h-7v9z"/></svg>';
+
+function lntPopupCfg(data) {
+  const mods = (data && data.modules) || {};
+  const lp = data && data.loyalty_popup;
+  if (mods.loyalty === false || !lp || lp.on !== true) return null;
+  const style = ['birthday', 'center', 'corner'].includes(lp.style) ? lp.style : 'center';
+  return {
+    style,
+    heading: String(lp.heading || '').trim() || LNT_LP_DEFAULTS.heading,
+    body: String(lp.body || '').trim() || LNT_LP_DEFAULTS.body,
+    button: String(lp.button || '').trim() || LNT_LP_DEFAULTS.button,
+    success: String(lp.success || '').trim() || LNT_LP_DEFAULTS.success,
+    showEntry: !!lp.show_on_entry,
+    showRepeat: !!lp.show_on_repeat,
+  };
+}
+
+function lntPopupHtml(data) {
+  const cfg = lntPopupCfg(data);
+  if (!cfg) return '';
+  const name = String((data && data.name) || '').trim();
+  const locs = Array.isArray(data && data.locations) ? data.locations : [];
+  const locField = locs.length > 1
+    ? '<label class="ln-lp-field"><span>Location</span><select name="location" required>' + locs.map(l => '<option value="' + lntEsc(l.slug || '') + '">' + lntEsc(l.name || l.slug || '') + '</option>').join('') + '</select></label>'
+    : '<input type="hidden" name="location" value="' + lntEsc((locs[0] && locs[0].slug) || '') + '">';
+  const consentText = 'Yes, email me offers, specials and news' + (name ? ' from ' + name : '') + '.';
+  const trigger = cfg.style === 'birthday'
+    ? '<button type="button" class="ln-lp-trigger" data-ln-lp-open aria-label="' + lntEsc(cfg.heading) + '">' + LNT_LP_ICON + '<span>' + lntEsc(cfg.button) + '</span></button>'
+    : '';
+  const slug = String(LN_SITE.slug || '');
+  return '<div class="ln-lp ln-lp--' + cfg.style + '" id="ln-loyalty-popup" data-ln-lp data-style="' + cfg.style + '" data-slug="' + lntEsc(slug) + '" data-show-entry="' + (cfg.showEntry ? '1' : '0') + '" data-show-repeat="' + (cfg.showRepeat ? '1' : '0') + '" hidden>' +
+    trigger +
+    '<div class="ln-lp-backdrop" data-ln-lp-backdrop hidden></div>' +
+    '<div class="ln-lp-dialog" role="dialog" aria-modal="true" aria-labelledby="ln-lp-title" aria-describedby="ln-lp-body" hidden>' +
+      '<button type="button" class="ln-lp-close" data-ln-lp-close aria-label="Close">×</button>' +
+      '<h2 id="ln-lp-title">' + lntEsc(cfg.heading) + '</h2>' +
+      '<p id="ln-lp-body">' + lntEsc(cfg.body) + '</p>' +
+      '<form class="ln-lp-form" method="post" action="/api/loyalty" data-ln-lp-form novalidate>' +
+        '<label class="ln-lp-field"><span>Name</span><input type="text" name="name" required autocomplete="name" maxlength="120"></label>' +
+        '<label class="ln-lp-field"><span>Email</span><input type="email" name="email" required autocomplete="email" maxlength="200"></label>' +
+        '<label class="ln-lp-field"><span>Phone <em>(optional)</em></span><input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>' +
+        '<label class="ln-lp-field"><span>Birthday <em>(optional)</em></span><input type="date" name="birthday"></label>' +
+        locField +
+        '<label class="ln-lp-consent"><input type="checkbox" name="consent" value="yes" required><span>' + lntEsc(consentText) + '</span></label>' +
+        '<input type="text" name="website" class="ln-lp-hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+        '<input type="hidden" name="elapsed" value="">' +
+        '<p class="ln-lp-error" data-ln-lp-error role="alert" hidden></p>' +
+        '<button type="submit" class="btn ln-lp-submit">' + lntEsc(cfg.button) + '</button>' +
+      '</form>' +
+      '<div class="ln-lp-success" data-ln-lp-success hidden><p>' + lntEsc(cfg.success) + '</p><button type="button" class="btn" data-ln-lp-close>Close</button></div>' +
+    '</div>' +
+  '</div>';
+}
+
+function lntPopupClient() {
+  return `(function(){
+  var root = document.querySelector('[data-ln-lp]');
+  if (!root) return;
+  var q = new URLSearchParams(location.search);
+  if (q.has('ln_preview') || q.has('ln_test')) { root.remove(); return; }
+  var slug = root.getAttribute('data-slug') || '';
+  var style = root.getAttribute('data-style') || 'center';
+  var showEntry = root.getAttribute('data-show-entry') === '1';
+  var showRepeat = root.getAttribute('data-show-repeat') === '1';
+  var K = { seen: 'ms_lp_seen:' + slug, joined: 'ms_lp_joined:' + slug, sess: 'ms_lp_session:' + slug };
+  function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+  function lsSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+  function ssGet(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } }
+  function ssSet(k,v){ try { sessionStorage.setItem(k,v); } catch(e){} }
+  var joined = !!lsGet(K.joined);
+  if (joined) { root.remove(); return; }
+  var trigger = root.querySelector('[data-ln-lp-open]');
+  var backdrop = root.querySelector('[data-ln-lp-backdrop]');
+  var dialog = root.querySelector('.ln-lp-dialog');
+  var form = root.querySelector('[data-ln-lp-form]');
+  var errorEl = root.querySelector('[data-ln-lp-error]');
+  var successEl = root.querySelector('[data-ln-lp-success]');
+  var submitBtn = root.querySelector('.ln-lp-submit');
+  var lastFocus = null, openedAt = Date.now(), sending = false;
+  function markSeen(){ lsSet(K.seen, String(Date.now())); }
+  function isOpen(){ return !dialog.hidden; }
+  function focusables(){
+    return Array.prototype.slice.call(dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([tabindex="-1"]),select:not([disabled]),textarea:not([disabled])')).filter(function(el){ return el.getClientRects().length > 0; });
+  }
+  function open(){
+    if (joined) return;
+    lastFocus = document.activeElement;
+    openedAt = Date.now();
+    root.hidden = false;
+    backdrop.hidden = false;
+    dialog.hidden = false;
+    markSeen();
+    ssSet(K.sess, '1');
+    var list = focusables();
+    (list[0] || dialog).focus();
+    document.addEventListener('keydown', onKey);
+  }
+  function close(){
+    if (!isOpen()) return;
+    dialog.hidden = true;
+    backdrop.hidden = true;
+    markSeen();
+    document.removeEventListener('keydown', onKey);
+    if (style === 'birthday') { root.hidden = false; } else { root.hidden = true; }
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+  }
+  function onKey(ev){
+    if (!isOpen()) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); close(); return; }
+    if (ev.key === 'Tab') {
+      var list = focusables();
+      if (!list.length) { ev.preventDefault(); return; }
+      var first = list[0], last = list[list.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+      else if (!dialog.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+    }
+  }
+  if (trigger) trigger.addEventListener('click', open);
+  root.querySelectorAll('[data-ln-lp-close]').forEach(function(b){ b.addEventListener('click', close); });
+  if (backdrop) backdrop.addEventListener('click', close);
+  function showError(msg){ errorEl.textContent = msg; errorEl.hidden = false; }
+  function clearError(){ errorEl.hidden = true; errorEl.textContent = ''; }
+  if (form) form.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    if (sending) return;
+    clearError();
+    var fd = new FormData(form);
+    var payload = {
+      name: String(fd.get('name') || '').trim(),
+      email: String(fd.get('email') || '').trim(),
+      phone: String(fd.get('phone') || '').trim(),
+      birthday: String(fd.get('birthday') || '').trim(),
+      location: String(fd.get('location') || '').trim(),
+      consent: !!(form.querySelector('[name="consent"]') && form.querySelector('[name="consent"]').checked),
+      website: String(fd.get('website') || ''),
+      elapsed: Math.max(0, Date.now() - openedAt)
+    };
+    if (!payload.name) { showError('Please enter your name.'); return; }
+    if (!/^[^\\s@<>"']{1,64}@[a-z0-9.-]{1,190}\\.[a-z]{2,}$/i.test(payload.email)) { showError('Please enter a valid email.'); return; }
+    if (!payload.consent) { showError('Please check the consent box.'); return; }
+    sending = true;
+    if (submitBtn) submitBtn.disabled = true;
+    fetch('/api/loyalty', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), credentials: 'same-origin' })
+      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok: r.ok, status: r.status, j: j }; }); })
+      .then(function(res){
+        if (res.ok && res.j && res.j.ok) {
+          lsSet(K.joined, '1');
+          joined = true;
+          form.hidden = true;
+          successEl.hidden = false;
+          return;
+        }
+        if (res.status === 400) showError((res.j && res.j.error) || 'Please check the form and try again.');
+        else if (res.status === 429) showError('Too many signups right now. Please try again in a little while.');
+        else if (res.status === 503) showError('We could not save your signup right now. Please try again.');
+        else showError('Something went wrong. Please try again.');
+      })
+      .catch(function(){ showError('We could not reach the server. Please check your connection and try again.'); })
+      .then(function(){ sending = false; if (submitBtn) submitBtn.disabled = false; });
+  });
+  var seen = !!lsGet(K.seen);
+  var sessShown = !!ssGet(K.sess);
+  var auto = false;
+  if (!joined) {
+    if (!seen) auto = showEntry;
+    else if (showRepeat && !sessShown) auto = true;
+  }
+  if (style === 'birthday') {
+    root.hidden = false;
+  } else if (auto) {
+    open();
+    root.hidden = false;
+  }
+})();`;
+}
+
+// Minimal submit helper for the template worker. The secret stays server-side.
+const LNT_SUBMIT_OUTAGE = 'We couldn’t save your signup right now. Please try again.';
+const LNT_SUBMIT_CHECK = 'Please check the form and try again.';
+const LNT_SUBMIT_ALREADY = 'We already have this submission. Please wait while we process it.';
+function lntSubmitKey() {
+  try { if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
+}
+function lntSubmitToken(env) {
+  const raw = env && env.SITE_SUBMIT_SECRET;
+  let cfg = raw;
+  if (typeof raw === 'string') { try { cfg = JSON.parse(raw); } catch (e) { return ''; } }
+  if (!cfg || typeof cfg !== 'object') return '';
+  return typeof cfg.current === 'string' ? cfg.current.trim() : '';
+}
+function lntJson(o, status) {
+  return new Response(JSON.stringify(o), { status: status || 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+}
+async function lntSubmit(env, site, kind, data) {
+  const base = String((env && env.SITE_SUBMIT_URL) || 'https://mothersauce.app').replace(/\/+$/, '');
+  const key = lntSubmitKey();
+  const headers = {
+    'content-type': 'application/json',
+    accept: 'application/json',
+    authorization: 'Bearer ' + lntSubmitToken(env),
+    'idempotency-key': key,
+  };
+  const body = JSON.stringify({ site, submitted_at: new Date().toISOString(), data });
+  let res = null, text = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const signal = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') ? AbortSignal.timeout(8000) : undefined;
+      res = await fetch(base + '/api/site-submit/v1/' + encodeURIComponent(kind), { method: 'POST', headers, body, signal });
+    } catch (e) { res = null; if (attempt < 2) continue; return { ok: false, status: 503, error: LNT_SUBMIT_OUTAGE }; }
+    const status = res.status;
+    if (status === 429 || status === 503) { if (attempt < 2) continue; return { ok: false, status: status === 429 ? 429 : 503, error: LNT_SUBMIT_OUTAGE }; }
+    try { text = await res.text(); } catch (e) { if (attempt < 2) continue; return { ok: false, status: 503, error: LNT_SUBMIT_OUTAGE }; }
+    let j = null; if (text) { try { j = JSON.parse(text); } catch (e) { j = null; } }
+    if (status === 409) return { ok: false, status: 409, error: LNT_SUBMIT_ALREADY };
+    if (status === 400) return { ok: false, status: 400, error: (j && typeof j.error === 'string' && j.error) || LNT_SUBMIT_CHECK };
+    if (status === 401 || status === 403) return { ok: false, status: 503, error: LNT_SUBMIT_OUTAGE };
+    if ((status === 200 || status === 201) && j && j.ok === true) return { ok: true, status, id: j.id == null ? null : j.id };
+    return { ok: false, status: 503, error: LNT_SUBMIT_OUTAGE };
+  }
+  return { ok: false, status: 503, error: LNT_SUBMIT_OUTAGE };
+}
+
 
 function lntSocialHtml(data) {
   const s = (data && data.social) || {};
@@ -487,7 +742,12 @@ async function lntBridgeHtml(r, env) {
   const data = await lnBridge(env, LN_SITE.slug);
   if (!data) return new Response(html, r);
   const menu = html.includes('data-ln-menu') ? await lntMenu(env, LN_SITE.slug) : null;
-  const out = lntStripMods(lntRender(html, data, menu), data.modules);
+  let out = lntRender(html, data, menu);
+  if (/\bdata-ln-loyalty-popup\b/.test(out)) {
+    out = out.replace(/<div\b[^>]*\bdata-ln-loyalty-popup\b[^>]*>\s*<\/div>/i, () => lntPopupHtml(data));
+  }
+  out = lntStripMods(out, data.modules);
+  if (!lntReviewsList(data).length) out = lntStripMods(out, { reviews: false });
   return new Response(out, { status: r.status, statusText: r.statusText, headers: r.headers });
 }
 
@@ -515,6 +775,53 @@ export default {
       return new Response(lnBridgeClient(), {
         headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' },
       });
+    }
+
+    if (u.pathname === '/ln-popup.js') {
+      return new Response(lntPopupClient(), {
+        headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' },
+      });
+    }
+
+    if (u.pathname === '/api/loyalty') {
+      if (req.method !== 'POST') return lntJson({ ok: false, error: 'Method not allowed' }, 405);
+      let raw = '';
+      try { raw = await req.text(); } catch (e) { return lntJson({ ok: false, error: 'Bad request' }, 400); }
+      if (raw.length > 8000) return lntJson({ ok: false, error: 'Request too large' }, 413);
+      let b;
+      try { b = JSON.parse(raw); } catch (e) { return lntJson({ ok: false, error: 'Bad request' }, 400); }
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return lntJson({ ok: false, error: 'Bad request' }, 400);
+      const clean = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
+      if (clean(b.website, 200)) return lntJson({ ok: true });
+      const name = clean(b.name, 120), email = clean(b.email, 200).toLowerCase(), phone = clean(b.phone, 40);
+      const consent = b.consent === true || b.consent === 'yes';
+      if (!name) return lntJson({ ok: false, error: 'Please enter your name.' }, 400);
+      if (!/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i.test(email)) return lntJson({ ok: false, error: 'Please enter a valid email.' }, 400);
+      if (phone && !/^[0-9+()\-.\s]{7,40}$/.test(phone)) return lntJson({ ok: false, error: 'Please enter a valid phone number, or leave it blank.' }, 400);
+      if (phone && (phone.replace(/\D/g, '').length < 7 || phone.replace(/\D/g, '').length > 15)) return lntJson({ ok: false, error: 'Please enter a valid phone number, or leave it blank.' }, 400);
+      if (!consent) return lntJson({ ok: false, error: 'Please check the consent box.' }, 400);
+      const bdRaw = clean(b.birthday, 10);
+      let birthday = '';
+      if (bdRaw) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(bdRaw)) return lntJson({ ok: false, error: 'Please enter a valid birthday.' }, 400);
+        const t = Date.parse(bdRaw + 'T00:00:00Z');
+        if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== bdRaw) return lntJson({ ok: false, error: 'Please enter a valid birthday.' }, 400);
+        birthday = bdRaw;
+      }
+      const site = await lnBridge(env, LN_SITE.slug);
+      const locs = Array.isArray(site && site.locations) ? site.locations : [];
+      let location = clean(b.location, 80);
+      if (locs.length > 1) {
+        if (!locs.some(l => l.slug === location)) return lntJson({ ok: false, error: 'Please choose a location.' }, 400);
+      } else if (locs.length === 1) {
+        location = locs[0].slug || location;
+      }
+      const elapsed = Number.isFinite(+b.elapsed) && +b.elapsed > 0 ? Math.min(Math.round(+b.elapsed), 3600000) : 0;
+      const r = await lntSubmit(env, LN_SITE.slug, 'loyalty-member', {
+        name, email, phone, birthday, location, consent: true, website: '', elapsed,
+      });
+      if (!r.ok) return lntJson({ ok: false, error: r.error }, r.status === 429 ? 429 : (r.status === 400 ? 400 : 503));
+      return lntJson({ ok: true });
     }
 
     return lntBridgeHtml(await env.ASSETS.fetch(req), env);

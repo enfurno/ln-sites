@@ -64,6 +64,23 @@ Each file in `sections/` is a partial and carries `data-ln-mod`:
 | `gallery.html` | `gallery` |
 | `reviews.html` | `reviews` |
 | `loyalty.html` | `loyalty` |
+
+Reviews render server-side from the payload's `reviews` array (max 6 cards: stars, escaped quote, author, source line).
+A source URL is linked only when it is an `https://` URL. When `modules.reviews` is false or `reviews` is empty, the
+whole section is removed (no empty shell).
+
+### Loyalty capture popup
+
+The worker renders the loyalty popup only when `modules.loyalty` is true and `loyalty_popup.on` is true. Payload shape:
+`{ on, style: 'birthday'|'center'|'corner', heading, body, button, success, show_on_entry, show_on_repeat }`.
+`birthday` adds a persistent floating trigger button; `center` and `corner` auto-open per the show rules.
+The popup never auto-opens in `?ln_preview=1` or `?ln_test=1` mode, and never shows again after joining.
+
+Signup posts same-origin to `POST /api/loyalty`. The worker validates the body and forwards to Mother Sauce
+`POST /api/site-submit/v1/loyalty-member` using the server-side `SITE_SUBMIT_SECRET` and `SITE_SUBMIT_URL` bindings;
+the secret never appears in HTML or browser JavaScript. The template worker therefore needs the `SITE_SUBMIT_SECRET`
+binding (JSON `{"current":"...","previous":"..."}`), the same secret every ln-sites form uses. The form uses the
+site slug from `/api/site` for `location` (a select when the site has more than one location).
 | `order-reserve.html` | `ordering`, `reservations` |
 | `careers.html` | `applications` |
 | `blog.html` | `blog` |
