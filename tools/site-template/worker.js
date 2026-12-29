@@ -477,7 +477,7 @@ function lntPopupClient() {
       elapsed: Math.max(0, Date.now() - openedAt)
     };
     if (!payload.name) { showError('Please enter your name.'); return; }
-    if (!/^[^\s@<>"']{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i.test(payload.email)) { showError('Please enter a valid email.'); return; }
+    if (!/^[^\\s@<>"']{1,64}@[a-z0-9.-]{1,190}\\.[a-z]{2,}$/i.test(payload.email)) { showError('Please enter a valid email.'); return; }
     if (!payload.consent) { showError('Please check the consent box.'); return; }
     sending = true;
     if (submitBtn) submitBtn.disabled = true;

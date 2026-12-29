@@ -259,6 +259,12 @@ for (const mod of SECTION_MODULES) {
   assert.equal(js.status, 200);
   assert.ok(js.html.includes('ms_lp_seen:') && js.html.includes('ms_lp_joined:') && js.html.includes('ln_preview'), 'client script has storage keys and preview guard');
   assert.ok(!js.html.includes('test-secret-current') && !js.html.includes('/api/site-submit'), 'client script has no secret or direct Mother Sauce call');
+  const reLine = js.html.split('\n').find(l => l.includes('.test(payload.email)'));
+  assert.ok(reLine, 'client script validates email');
+  const re = eval(reLine.match(/(\/.*\/i)/)[1]);
+  assert.ok(re.test('sam@example.com'), 'client email regex accepts s in local part');
+  assert.ok(re.test('pat@example.com.au'), 'client email regex accepts multi-label domain');
+  assert.ok(!re.test('nope') && !re.test('a@b'), 'client email regex rejects invalid addresses');
 }
 
 // 7. /api/loyalty proxy: validation, honeypot, forwarding with secret, error mapping.
