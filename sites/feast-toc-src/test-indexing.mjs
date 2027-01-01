@@ -98,7 +98,7 @@ assert.equal(canonicalOf((await get(tocProd, 'https://tasteofchinaok.com/')).bod
 assert.equal(canonicalOf((await get(tocProd, 'https://www.tasteofchinaok.com/')).body), 'https://tasteofchinaok.com/');
 
 // Previews stay out of search.
-for (const [worker, host] of [[feastPreview, 'feast-preview.loadednacho.workers.dev'], [tocPreview, 'toc-preview.loadednacho.workers.dev']]) {
+for (const [worker, host] of [[feastPreview, 'feast-preview.loadednacho-agency.workers.dev'], [tocPreview, 'toc-preview.loadednacho-agency.workers.dev']]) {
   const home = await get(worker, 'https://' + host + '/');
   assert.match(home.body, /<meta name="robots" content="noindex,nofollow">/, host + ' preview keeps noindex meta');
   assert.match(home.res.headers.get('x-robots-tag') || '', /noindex, nofollow/, host + ' preview keeps noindex header');

@@ -19,11 +19,12 @@ export const EXCLUDED_PREFIXES = ['sites/feast/', 'sites/toc/', 'sites/feast-toc
 export const CFG = JSON.parse(fs.readFileSync(path.join(HERE, 'sites.config.json'), 'utf8'));
 
 // Deploy targets: the same site code can go to more than one Cloudflare account, because a
-// Workers route binds only zones that live in the account owning the script. `personal` is the
-// default and behaves exactly as before; `agency` is the business account for NEW sites.
+// Workers route binds only zones that live in the account owning the script. `business` is the
+// default production target since 2027-01-01 (all four live client sites); `personal` keeps
+// rexters only; `agency` is the business account for NEW sites.
 export const TARGETS = JSON.parse(fs.readFileSync(path.join(HERE, 'targets.json'), 'utf8'));
 export const TARGET_NAMES = Object.keys(TARGETS).filter(k => k[0] !== '_');
-let CURRENT_TARGET = 'personal';
+let CURRENT_TARGET = 'business';
 
 export function target(name = CURRENT_TARGET) {
   const t = TARGETS[name];
@@ -101,14 +102,9 @@ export function configKeys() {
 export function precheck(s, meta) {
   const err = [];
   if (s.assets?.run_worker_first !== true) err.push('config: run_worker_first must be true');
-  // ASSETS is always required. PORTAL is required only when the worker actually
-  // talks to the portal service, so a site that never does (rexters) does not get
-  // a service binding it has no use for.
-  const required = ['ASSETS'];
-  try { if (/env\.PORTAL\b/.test(fs.readFileSync(absPath(s.worker_src), 'utf8'))) required.push('PORTAL'); } catch { required.push('PORTAL'); }
-  for (const b of required) if (!s.bindings.some(x => x.name === b)) err.push('config: required binding ' + b + ' missing');
-  const portal = s.bindings.find(x => x.name === 'PORTAL');
-  if (portal && portal.service !== 'ln-portal') err.push('config: PORTAL service must be ln-portal');
+  // ASSETS is always required. The client-site workers are API-only since the portal cutover,
+  // so the old personal DB, PORTAL and RESUMES bindings are neither required nor expected here.
+  if (!s.bindings.some(x => x.name === 'ASSETS')) err.push('config: required binding ASSETS missing');
   if (meta) {
     if (meta.assets?.config?.run_worker_first !== true) err.push('script: assets.config.run_worker_first is not true');
     for (const k of ['html_handling', 'not_found_handling']) if (meta.assets?.config?.[k] !== s.assets[k]) err.push('script: assets.config.' + k + ' differs from config');
@@ -218,10 +214,10 @@ export async function scriptExists(s) {
   }
 }
 
-// Create or update? Creating is opt-in per target: on the personal account a missing script is a
+// Create or update? Creating is opt-in per target: on business and personal a missing script is a
 // fault (wrong name, deleted worker, wrong account) and must stop the deploy, exactly as the old
 // 404 from the settings read did. Only a target that says create_on_missing may create, which is
-// the business account, where a new site legitimately has no live script yet.
+// the agency target, where a new site legitimately has no live script yet.
 export function deployMode(key, targetName = CURRENT_TARGET, exists = true) {
   const t = target(targetName);
   assertDeployable(key, t.name);
@@ -429,7 +425,7 @@ function isDirectRun() {
 }
 
 if (isDirectRun()) {
-  // --target <name> anywhere in the arguments selects the deploy target; the default is personal.
+  // --target <name> anywhere in the arguments selects the deploy target; the default is business.
   const argv = process.argv.slice(2);
   const ti = argv.indexOf('--target');
   if (ti >= 0) {
@@ -451,7 +447,7 @@ if (isDirectRun()) {
     } else if (cmd === 'scope') {
       for (const name of targetSites()) console.log(name);
     } else {
-      console.error('usage: node tools/deploylib.mjs [--target personal|agency] dry-run | deploy <site> | rollback <site> | changed <before> <sha> | scope');
+      console.error('usage: node tools/deploylib.mjs [--target business|personal|agency] dry-run | deploy <site> | rollback <site> | changed <before> <sha> | scope');
       process.exit(2);
     }
   };

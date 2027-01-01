@@ -2,7 +2,9 @@
 //
 // Uploads dist/<brand>.js to the matching PREVIEW worker through the Cloudflare API
 // (tools/deploylib.mjs client, never wrangler), carrying the bindings build.mjs wrote
-// into dist/<brand>.meta.json and re-enabling the workers.dev subdomain.
+// into dist/<brand>.meta.json and re-enabling the workers.dev subdomain. Previews live
+// in the business account now (same account and workflow secrets as production):
+// feast-preview.loadednacho-agency.workers.dev and toc-preview.loadednacho-agency.workers.dev.
 //
 // The worker name comes from the meta file and must be one of two hard-coded names.
 // There is no env var, flag or argument that can retarget this at the production
@@ -12,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requireCloudflareEnv, executeScript } from '../../tools/deploylib.mjs';
+import { requireCloudflareEnv, executeScript, useTarget } from '../../tools/deploylib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,12 +74,14 @@ if (dryRun) {
   process.exit(0);
 }
 
-try { requireCloudflareEnv(); }
-catch (e) { die(e.message + ' — set both in the environment (the workflow passes them from repository secrets).'); }
+try {
+  useTarget('business');
+  requireCloudflareEnv('business');
+} catch (e) { die(e.message + ' — set both in the environment (the workflow passes the business repository secrets).'); }
 
 const script = `async () => {
   const NAME = ${JSON.stringify(meta.worker)};
-  const META = ${JSON.stringify({ main_module: 'worker.js', compatibility_date: meta.compatibility_date, bindings: meta.bindings })};
+  const META = ${JSON.stringify({ main_module: 'worker.js', compatibility_date: meta.compatibility_date, bindings: meta.bindings, keep_bindings: ['secret_text'] })};
   const CODE = ${JSON.stringify(code)};
   const b = 'F' + Date.now();
   const body = ['--' + b, 'Content-Disposition: form-data; name="metadata"', 'Content-Type: application/json', '', JSON.stringify(META),

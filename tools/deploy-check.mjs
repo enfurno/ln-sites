@@ -4,15 +4,17 @@
 // snapshot file is given, live bindings are read with GET only. Missing credentials skip that read.
 import fs from 'fs';
 import path from 'path';
-import { CFG, site, precheck, absPath, cfRequest, configKeys } from './deploylib.mjs';
+import { CFG, site, precheck, absPath, cfRequest, configKeys, targetSites, currentTarget } from './deploylib.mjs';
 
-// Exact binding contract. type:name, and the PORTAL service target. Do not drop these.
+// Exact binding contract on the API-only workers. type:name. Do not drop these.
+// DB, PORTAL and RESUMES were removed after the portal cutover: the live business workers
+// do not carry them and no site worker reads env.DB or env.PORTAL any more.
 const BINDINGS = {
-  meiji: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:BREVO_API_KEY', 'secret_text:SITE_SUBMIT_SECRET'],
-  canrocks: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:SITE_SUBMIT_SECRET'],
-  cove: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'r2_bucket:RESUMES', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:CAREERS_NOTIFY_TO', 'secret_text:SITE_SUBMIT_SECRET'],
-  loadednacho: ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'secret_text:SITE_SUBMIT_SECRET'],
-  'cove-staging': ['assets:ASSETS', 'd1:DB', 'service:PORTAL:ln-portal', 'r2_bucket:RESUMES', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:CAREERS_NOTIFY_TO'],
+  meiji: ['assets:ASSETS', 'secret_text:BREVO_API_KEY', 'secret_text:SITE_SUBMIT_SECRET', 'plain_text:TURNSTILE_HOSTNAMES', 'secret_text:TURNSTILE_SECRET', 'plain_text:TURNSTILE_SITEKEY'],
+  canrocks: ['assets:ASSETS', 'secret_text:SITE_SUBMIT_SECRET'],
+  cove: ['assets:ASSETS', 'secret_text:BREVO_API_KEY', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:CAREERS_NOTIFY_TO', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'secret_text:SITE_SUBMIT_SECRET', 'plain_text:TURNSTILE_HOSTNAMES', 'secret_text:TURNSTILE_SECRET', 'plain_text:TURNSTILE_SITEKEY'],
+  loadednacho: ['assets:ASSETS', 'secret_text:BREVO_API_KEY', 'secret_text:SITE_SUBMIT_SECRET'],
+  'cove-staging': ['assets:ASSETS', 'plain_text:CAREERS_EMAIL_ENABLED', 'plain_text:CAREERS_NOTIFY_TO', 'plain_text:RESERVE_EMAIL_ENABLED', 'plain_text:RESERVE_NOTIFY_TO', 'plain_text:TURNSTILE_HOSTNAMES', 'secret_text:TURNSTILE_SECRET', 'plain_text:TURNSTILE_SITEKEY'],
 };
 
 function bindingId(b) {
@@ -55,9 +57,11 @@ async function maybeLive() {
     if (!live) console.log('live bindings not checked (set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, or pass a snapshot). Deploy still refuses if a live binding is missing.');
     return;
   }
-  console.log('reading live bindings (GET only, no deploy)');
+  const scope = new Set(targetSites(currentTarget()));
+  console.log('reading live bindings for target ' + currentTarget() + ' (GET only, no deploy)');
   live = {};
   for (const k of configKeys()) {
+    if (!scope.has(k)) { console.log('skipping live read for ' + k + ': not in target ' + currentTarget()); continue; }
     const s = site(k);
     const settings = await cfRequest({ method: 'GET', path: '/accounts/' + accountId + '/workers/scripts/' + s.worker + '/settings' });
     const sched = await cfRequest({ method: 'GET', path: '/accounts/' + accountId + '/workers/scripts/' + s.worker + '/schedules' });

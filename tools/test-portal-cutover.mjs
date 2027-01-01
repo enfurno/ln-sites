@@ -72,4 +72,27 @@ for (const fn of ['lnPortalGet', 'lnEventsHit', 'lnEventsPost', 'lnEventsSlots']
 const bridge = fs.readFileSync(path.join(ROOT, 'shared/ln-bridge/hours.js'), 'utf8');
 assert.ok(!/env\.PORTAL|ln-portal\//.test(bridge), 'shared bridge still uses the personal portal');
 
-console.log('portal cutover guard ok: ' + WORKERS.length + ' workers and ' + scanned + ' site assets carry no personal portal/D1 calls');
+// Config and the feast/toc generator must not require the old personal DB/PORTAL/RESUMES
+// bindings: the live business workers are API-only and do not carry them.
+const STALE = [['d1', 'DB'], ['service', 'PORTAL'], ['r2_bucket', 'RESUMES']];
+const sitesConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/sites.config.json'), 'utf8'));
+for (const key of ['loadednacho', 'meiji', 'cove', 'canrocks', 'cove-staging']) {
+  const ids = sitesConfig[key].bindings.map(b => b.type + ':' + b.name);
+  for (const [type, name] of STALE) {
+    assert.ok(!sitesConfig[key].bindings.some(b => b.type === type && b.name === name), key + ' config still requires stale binding ' + type + ':' + name);
+  }
+  if (key === 'cove-staging') continue;
+  for (const want of ['assets:ASSETS', 'secret_text:SITE_SUBMIT_SECRET']) {
+    assert.ok(ids.includes(want), key + ' config is missing ' + want);
+  }
+}
+for (const key of ['meiji', 'cove']) {
+  const ids = sitesConfig[key].bindings.map(b => b.type + ':' + b.name);
+  for (const want of ['plain_text:TURNSTILE_HOSTNAMES', 'secret_text:TURNSTILE_SECRET', 'plain_text:TURNSTILE_SITEKEY']) {
+    assert.ok(ids.includes(want), key + ' config is missing ' + want);
+  }
+}
+const buildSrc = fs.readFileSync(path.join(ROOT, 'sites/feast-toc-src/build.mjs'), 'utf8');
+assert.ok(!/type:\s*['"]d1['"]/.test(buildSrc) && !/service:\s*['"]ln-portal['"]/.test(buildSrc), 'feast/toc build.mjs still writes personal D1/PORTAL bindings');
+
+console.log('portal cutover guard ok: ' + WORKERS.length + ' workers, ' + scanned + ' site assets and the config carry no stale portal/D1/R2 bindings');

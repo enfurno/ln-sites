@@ -1,6 +1,9 @@
 # Production deploys for loadednacho, meiji, cove, and canrocks only.
+# Default deploy target is the business Cloudflare account c430... (tools/targets.json);
+# the environment secrets below are the business token and account id. No personal token here.
 # Uses the Cloudflare API pipeline in tools/. Never runs `wrangler deploy`.
 # sites/feast, sites/toc, sites/feast-toc-src, and shared/ are not deployed.
+# sites/rexters still lives on the personal account and is not deployed by this workflow.
 
 name: deploy
 
@@ -81,6 +84,7 @@ jobs:
       - run: npm ci
       - name: Deploy changed production sites
         env:
+          # Business account repository secrets (c430c37a…). The personal token never enters Actions.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -89,7 +93,11 @@ jobs:
           node tools/deploylib.mjs changed "${{ github.event.before }}" "${{ github.sha }}" > "$changed"
           mapfile -t sites < "$changed"
           if [ "${#sites[@]}" -eq 0 ]; then
-            echo "No changes under sites/{loadednacho,meiji,cove,canrocks}/. Nothing to deploy."
+            echo "No changes under sites/{loadednacho,meiji,cove,canrocks}/ on the business target. Nothing to deploy."
+            personal=$(node tools/deploylib.mjs --target personal changed "${{ github.event.before }}" "${{ github.sha }}" || true)
+            if [ -n "$personal" ]; then
+              echo "NOT deploying ${personal//$'\n'/ }: still on the personal account, and this workflow holds no personal token. Deploy by hand if this change should ship."
+            fi
             exit 0
           fi
           scope=$(mktemp)

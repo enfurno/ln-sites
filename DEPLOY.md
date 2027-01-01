@@ -4,7 +4,10 @@ Work on a branch and open a pull request. The PR workflow runs pre-checks only: 
 
 Merging to `main` deploys. The push workflow looks at which `sites/<name>/` paths changed. For each changed production site it runs the existing pipeline: pre-checks, refuse if a live binding is missing, upload assets, deploy while keeping every binding and `run_worker_first`, read the settings back, `node tools/smoke.mjs`, and roll back to the previous version if that fails.
 
-Production sites: `loadednacho`, `meiji`, `cove`, `canrocks`, `rexters`.
+Production sites: `loadednacho`, `meiji`, `cove`, `canrocks`, `rexters`. The first four are live
+client sites on the business Cloudflare account `c430c37a…` and deploy from this workflow by
+default; `rexters` is still on the personal account `1dff9fd0…` and is not deployed by Actions
+(see Deploy targets).
 
 Never deployed from this workflow: `sites/feast`, `sites/toc`, `sites/feast-toc-src`, `shared/ln-portal`, and the rest of `shared/`.
 
@@ -25,26 +28,38 @@ The Cloudflare token stays in GitHub Actions. No token is needed on a working ma
 This workflow applies to `enfurno/ln-sites` only. Mother Sauce merges under the same rule — green and mergeable, squash, no approval — per its own `.clinerules`, and deploys by hand with `node deploy.mjs` on that merge commit.
 
 
-## Two deploy targets
+## Deploy targets
 
-The same site code deploys to two Cloudflare accounts, because a Workers route binds only zones
-that live in the account that owns the script.
+The same site code can deploy to more than one Cloudflare account, because a Workers route binds
+only zones that live in the account that owns the script.
 
 | target | account | serves | worker name |
 | --- | --- | --- | --- |
-| `personal` (default) | `1dff9fd0…` | every zone that exists today | unchanged, e.g. `meiji-loadednacho` |
+| `business` (default) | `c430c37a…` | the four live client sites: `loadednacho`, `meiji`, `cove`, `canrocks` | unchanged, e.g. `meiji-loadednacho` |
+| `personal` | `1dff9fd0…` | `rexters` only (domain pending; not wired to Actions) | unchanged, e.g. `rexters-preview` |
 | `agency` | `c430c37a…` (business) | **new sites only** | `-agency` suffix, e.g. `meiji-loadednacho-agency` |
 
-Eric's decision on 2026-12-14: **existing sites stay in the personal account, and every new site is
-created in the business account.** Nothing moves, and a site joins `agency` only by being listed in
-`tools/targets.json`. The default target is untouched by any of this: `node tools/deploylib.mjs
-dry-run` and `deploy <site>` behave exactly as before.
+History: on 2026-12-14 Eric decided existing sites stayed in the personal account and new sites
+were born in business. On 2026-12-30 and 2027-01-01 the client zones and their live workers moved
+to business `c430c37a5bc0fd4e33716cfb20cc8bd7`. Since 2027-01-01 **business is the default
+production target**: `node tools/deploylib.mjs dry-run` and `deploy <site>` act on business, and
+`deploy.yml` uses the business repository secrets. The old personal account still holds
+`rexters-preview` (its worker was not copied to business) plus old preview/portal scripts; the
+personal token is never in the workflow, so a `sites/rexters` change is reported as not deployed
+and must be done by hand with a personal token if it should ship.
 
 ```bash
-node tools/deploylib.mjs dry-run                     # personal, as always
-node tools/deploylib.mjs --target agency dry-run     # the business account
-node tools/deploylib.mjs --target agency deploy <site>
+node tools/deploylib.mjs dry-run                           # business, the default
+node tools/deploylib.mjs --target personal dry-run         # old account (rexters, previews)
+node tools/deploylib.mjs --target agency dry-run           # agency new-site target
+node tools/deploylib.mjs --target personal deploy rexters  # by hand, personal env vars
 ```
+
+The live client-site workers are API-only after the portal cutover: they use `ASSETS`,
+`SITE_SUBMIT_SECRET`, Turnstile/Brevo bindings and the plain-text notify values, and carry no
+`DB`, `PORTAL` or `RESUMES` bindings. `tools/sites.config.json` lists exactly those bindings, and
+a deploy refuses if one is missing live. Every deploy keeps all live bindings, including every
+`secret_text` binding through `keep_bindings:['secret_text']`.
 
 The agency target refuses a site for two reasons, both on purpose:
 
@@ -79,7 +94,7 @@ Two things about its colour, so nobody misreads it later:
    scoped to the business account: Zone Read, DNS Edit, Workers Scripts Edit, Workers Routes Edit,
    Account Settings Read.
 2. The repository variable `AGENCY_DEPLOY` set to `on`. Until then the agency workflow is skipped
-   and a merge deploys to the personal account only.
+   and a merge only deploys through `deploy.yml` (the business default target).
 3. The zone added in the business account, with its records imported and compared (never the
    dashboard auto-scan: it invents proxied address records and drops the `www` alias).
 4. The route `<newdomain>/*` created **once**, by hand or by a reviewed script: this pipeline never
@@ -91,10 +106,13 @@ Two things about its colour, so nobody misreads it later:
 
 Add these repository secrets (Settings → Secrets and variables → Actions):
 
-- `CLOUDFLARE_API_TOKEN` — API token with **Workers Scripts: Edit**, scoped to account `1dff9fd00b30d94667191b97494a1fbe`. Use an expiring token.
-- `CLOUDFLARE_ACCOUNT_ID` — `1dff9fd00b30d94667191b97494a1fbe`
+- `CLOUDFLARE_API_TOKEN` — business-account API token with **Workers Scripts: Edit**, scoped to account `c430c37a5bc0fd4e33716cfb20cc8bd7`. Use an expiring token.
+- `CLOUDFLARE_ACCOUNT_ID` — `c430c37a5bc0fd4e33716cfb20cc8bd7`
 
-The token and account id are read from the environment. They are not stored in the repo.
+These two are the only Cloudflare secrets `deploy.yml` and `upload-feast-toc.yml` read. The
+personal account token stays out of Actions; deploying `rexters` by hand uses
+`CLOUDFLARE_PERSONAL_API_TOKEN` and `CLOUDFLARE_PERSONAL_ACCOUNT_ID`. Tokens and account ids are
+read from the environment and are not stored in the repo.
 
 ## Storage admin (`sites/storage-api`)
 
@@ -110,10 +128,23 @@ The token and account id are read from the environment. They are not stored in t
 
 ## Hand uploads (`feast`, `toc`)
 
-These two are built and uploaded by hand from `sites/feast-toc-src`: `node build.mjs` writes `dist/feast-preview.js` and `dist/toc-preview.js`, each in two variants: `dist/<preview>.js` with the preview banner and `dist/<prod-worker>.js` without it (`--pvh: 0px`), and records `sha256` and `built_head` in each matching `.meta.json`. Production uploads go through **Actions -> upload-feast-toc -> Run workflow** with the confirm word `upload-production` plus the client and operator; the job rebuilds on the chosen head and runs `node upload-prod.mjs`, which refuses a stale `dist` (head or hash mismatch). `upload.mjs` stays preview-only. Three things the upload must get right:
+These two are built and uploaded from `sites/feast-toc-src` to the **business** account, which
+serves both the live hosts and the previews. `node build.mjs` writes `dist/feast-preview.js`,
+`dist/toc-preview.js`, `dist/feast-loadednacho.js` and `dist/tasteofchina-loadednacho.js`: each
+client gets a preview variant with the preview banner and a production variant without it
+(`--pvh: 0px`), and each matching `.meta.json` records `sha256`, `built_head` and bindings.
+Preview uploads go through **Actions -> upload-feast-toc -> Run workflow** with the confirm word
+`upload-previews` (`node upload.mjs <feast-preview|toc-preview>`); the previews live in the
+business account at `feast-preview.loadednacho-agency.workers.dev` and
+`toc-preview.loadednacho-agency.workers.dev` and are created on the first upload. Production
+uploads go through the same workflow with the confirm word `upload-production` plus the client and
+operator; the job rebuilds on the chosen head and runs `node upload-prod.mjs`, which refuses a
+stale `dist` (head or hash mismatch) and refuses any account id other than business. Both scripts
+read the business repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Three
+things the upload must get right:
 
 - **The worker name is the production one** (`feast-loadednacho`, `tasteofchina-loadednacho`), not the `dist` file name. The generated runner defaults to production; `WORKER_NAME=...` overrides it.
-- **Bindings come from `BINDINGS` in `build.mjs`**, not from the dashboard. The upload replaces the worker's non-secret bindings with that list and sends `keep_bindings:['secret_text']`, so secrets such as `SITE_SUBMIT_SECRET` survive; `upload-prod.mjs` refuses to report success unless `secret_text:SITE_SUBMIT_SECRET` is still live.
+- **Bindings are empty in `BINDINGS` in `build.mjs`** (the bundles are API-only; the old personal D1/`PORTAL` entries were removed). The upload replaces the worker's non-secret bindings with that list and sends `keep_bindings:['secret_text']`, so secrets such as `SITE_SUBMIT_SECRET` survive; `upload-prod.mjs` refuses to report success unless `secret_text:SITE_SUBMIT_SECRET` is still live.
 - **The file part must be named `worker.js`** (`filename="worker.js"`); otherwise the API answers "No such module: worker.js".
 
 ## Keeping the repo in sync with live
@@ -125,9 +156,12 @@ actually deployed:
 CLOUDFLARE_API_TOKEN=... npm run verify:live
 ```
 
-It compares every `worker_src` in `tools/sites.config.json` plus `toc`, `feast`
-and `storage-api` against the live script and exits non-zero on any difference.
-Line endings are unified before comparing; everything else must match exactly.
+It reads the business account by default and compares the sites scoped to it in
+`tools/targets.json` (`loadednacho`, `meiji`, `cove`, `canrocks`) plus `toc`, `feast`
+against the live script, and exits non-zero on any difference. Set
+`CLOUDFLARE_ACCOUNT_ID=1dff9fd00b30d94667191b97494a1fbe` to check the personal-account
+scripts (`rexters`, `cove-staging`, `storage-api` and the old personal copies). Line
+endings are unified before comparing; everything else must match exactly.
 
 When a site has drifted, pull the live script into the repo rather than
 patching from a local copy. `sites/toc`, `sites/feast` and `sites/storage-api`

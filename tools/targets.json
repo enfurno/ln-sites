@@ -1,15 +1,24 @@
 {
-  "_doc": "Deploy targets for the same site code. 'personal' serves every zone that exists today and is the default, so nothing changes for it. 'agency' is the business Cloudflare account where NEW sites are born (Eric, 2026-12-14): no existing zone moves, and a site only joins it by being listed in sites[]. A Workers route binds only zones in the account that owns the script, which is why the account is a target and not a flag.",
-  "_create_doc": "create_on_missing is false everywhere a script must already exist: a missing script is a fault to report, not a blank page to fill in. Only the agency target creates, because a new site is supposed to have no live script yet. On personal, freshness and smoke measure the real domain, so creating a worker there could report green while nothing live changed.",
-  "_env_doc": "token_env and account_env are the environment variable names. account_id is the fallback when account_env is unset. GitHub Actions supplies them from repository secrets; a workstation never needs them.",
-  "personal": {
-    "account_id": "1dff9fd00b30d94667191b97494a1fbe",
+  "_doc": "Deploy targets for the same site code. 'business' is the default production target since 2027-01-01: all four live client sites serve from the business Cloudflare account. 'personal' is the old account and keeps only rexters, whose rexters-preview worker never moved; Actions holds no personal token. 'agency' is the business Cloudflare account where NEW sites are born (Eric, 2026-12-14): a site only joins it by being listed in sites[]. A Workers route binds only zones in the account that owns the script, which is why the account is a target and not a flag.",
+  "_create_doc": "create_on_missing is false everywhere a script must already exist: a missing script is a fault to report, not a blank page to fill in. Only the agency target creates, because a new site is supposed to have no live script yet. On business and personal, freshness and smoke measure the real domain, so creating a worker there could report green while nothing live changed.",
+  "_env_doc": "token_env and account_env are the environment variable names. account_id is the fallback when account_env is unset. GitHub Actions supplies CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from repository secrets, both business. A workstation never needs them in a file.",
+  "business": {
+    "account_id": "c430c37a5bc0fd4e33716cfb20cc8bd7",
     "token_env": "CLOUDFLARE_API_TOKEN",
     "account_env": "CLOUDFLARE_ACCOUNT_ID",
     "worker_suffix": "",
-    "sites": null,
+    "sites": ["loadednacho", "meiji", "cove", "canrocks"],
     "create_on_missing": false,
-    "note": "All five production sites and every live zone. Default target; unchanged behaviour."
+    "note": "Default production target since 2027-01-01. The live client sites loadednacho, meiji, cove (catfishcove-preview) and canrocks live here under their existing worker names, and feast/toc production uploads use this account too. rexters is not in this list."
+  },
+  "personal": {
+    "account_id": "1dff9fd00b30d94667191b97494a1fbe",
+    "token_env": "CLOUDFLARE_PERSONAL_API_TOKEN",
+    "account_env": "CLOUDFLARE_PERSONAL_ACCOUNT_ID",
+    "worker_suffix": "",
+    "sites": ["rexters"],
+    "create_on_missing": false,
+    "note": "Old personal account. Only rexters still deploys here (rexters-preview); its worker was not copied to business. Not wired to Actions: the workflow holds no personal token. Deploy by hand with CLOUDFLARE_PERSONAL_API_TOKEN / CLOUDFLARE_PERSONAL_ACCOUNT_ID if rexters changes."
   },
   "agency": {
     "account_id": "c430c37a5bc0fd4e33716cfb20cc8bd7",

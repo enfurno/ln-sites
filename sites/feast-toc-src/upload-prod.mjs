@@ -9,15 +9,18 @@
 //   · the bundle's sha256 must match the metadata (no hand edit after the build);
 //   · the metadata's built_head must equal this checkout's git HEAD, so a dist built before a
 //     merge is refused instead of shipped;
-//   · the upload replaces non-secret bindings with the metadata list and keeps secret_text bindings
-//     (keep_bindings), then verifies SITE_SUBMIT_SECRET is still live on the worker.
+//   · the upload replaces non-secret bindings with the metadata list (empty: the bundle is
+//     API-only) and keeps secret_text bindings (keep_bindings), then verifies SITE_SUBMIT_SECRET
+//     is still live on the worker — the only binding the production bundles use;
+//   · the upload always targets the business account (the workflow passes its two repo secrets)
+//     and refuses if the account id does not match tools/targets.json.
 // The workflow wrapper is workflow_dispatch only and also requires the client and operator.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { requireCloudflareEnv, executeScript } from '../../tools/deploylib.mjs';
+import { requireCloudflareEnv, executeScript, useTarget, target as targetConfig } from '../../tools/deploylib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -95,8 +98,12 @@ if (dryRun) {
   process.exit(0);
 }
 
-try { requireCloudflareEnv(); }
-catch (e) { die(e.message + ' — the workflow passes both from repository secrets'); }
+try {
+  useTarget('business');
+  const env = requireCloudflareEnv('business');
+  const wantAccount = targetConfig('business').account_id;
+  if (env.accountId !== wantAccount) die('CLOUDFLARE_ACCOUNT_ID is ' + env.accountId + ' but production uploads must target the business account ' + wantAccount);
+} catch (e) { die(e.message + ' — the workflow passes the business repository secrets'); }
 
 const script = `async () => {
   const NAME = ${JSON.stringify(target.worker)};
