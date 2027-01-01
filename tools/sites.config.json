@@ -1,5 +1,5 @@
 {
-  "_doc": "Single source of truth for every site deploy. dir and worker_src are relative to the repo root. Read by deploylib.mjs (mkdeploy2, deploy-check, smoke). Do not hand-copy these into scripts. pages_redirect lists paths that permanently 301 to another host. allow_add_bindings permits a listed type:name binding to be added on deploy (one-time).",
+  "_doc": "Single source of truth for every site deploy. dir and worker_src are relative to the repo root. Read by deploylib.mjs (mkdeploy2, deploy-check, smoke). Do not hand-copy these into scripts. pages_redirect lists paths that permanently 301 to another host. allow_add_bindings permits a listed type:name binding to be added on deploy (one-time). Bindings list only the API-only bindings that exist on the live business workers; the old personal DB, PORTAL and RESUMES bindings were removed after the portal cutover (2027-01-01).",
   "_exceptions": {
     "_doc": "Sites that are NOT part of this deploy pipeline. Do not scaffold or convert these. Listed so onboarding sees the complete exception list.",
     "uptownjerky": "Client-managed Wix site. Not in this repo or the deploy pipeline. Hours and business facts are the client's to edit in Wix; we do not carry them.",
@@ -26,21 +26,24 @@
         "name": "ASSETS"
       },
       {
-        "type": "d1",
-        "name": "DB"
-      },
-      {
-        "type": "service",
-        "name": "PORTAL",
-        "service": "ln-portal"
-      },
-      {
         "type": "secret_text",
         "name": "BREVO_API_KEY"
       },
       {
         "type": "secret_text",
         "name": "SITE_SUBMIT_SECRET"
+      },
+      {
+        "type": "plain_text",
+        "name": "TURNSTILE_HOSTNAMES"
+      },
+      {
+        "type": "secret_text",
+        "name": "TURNSTILE_SECRET"
+      },
+      {
+        "type": "plain_text",
+        "name": "TURNSTILE_SITEKEY"
       }
     ],
     "crons": [],
@@ -77,15 +80,6 @@
       {
         "type": "assets",
         "name": "ASSETS"
-      },
-      {
-        "type": "d1",
-        "name": "DB"
-      },
-      {
-        "type": "service",
-        "name": "PORTAL",
-        "service": "ln-portal"
       },
       {
         "type": "secret_text",
@@ -128,21 +122,8 @@
         "name": "ASSETS"
       },
       {
-        "type": "d1",
-        "name": "DB"
-      },
-      {
-        "type": "service",
-        "name": "PORTAL",
-        "service": "ln-portal"
-      },
-      {
-        "type": "r2_bucket",
-        "name": "RESUMES"
-      },
-      {
-        "type": "plain_text",
-        "name": "RESERVE_EMAIL_ENABLED"
+        "type": "secret_text",
+        "name": "BREVO_API_KEY"
       },
       {
         "type": "plain_text",
@@ -150,15 +131,31 @@
       },
       {
         "type": "plain_text",
-        "name": "RESERVE_NOTIFY_TO"
+        "name": "CAREERS_NOTIFY_TO"
       },
       {
         "type": "plain_text",
-        "name": "CAREERS_NOTIFY_TO"
+        "name": "RESERVE_EMAIL_ENABLED"
+      },
+      {
+        "type": "plain_text",
+        "name": "RESERVE_NOTIFY_TO"
       },
       {
         "type": "secret_text",
         "name": "SITE_SUBMIT_SECRET"
+      },
+      {
+        "type": "plain_text",
+        "name": "TURNSTILE_HOSTNAMES"
+      },
+      {
+        "type": "secret_text",
+        "name": "TURNSTILE_SECRET"
+      },
+      {
+        "type": "plain_text",
+        "name": "TURNSTILE_SITEKEY"
       }
     ],
     "crons": [],
@@ -200,13 +197,8 @@
         "name": "ASSETS"
       },
       {
-        "type": "d1",
-        "name": "DB"
-      },
-      {
-        "type": "service",
-        "name": "PORTAL",
-        "service": "ln-portal"
+        "type": "secret_text",
+        "name": "BREVO_API_KEY"
       },
       {
         "type": "secret_text",
@@ -250,17 +242,12 @@
         "name": "ASSETS"
       },
       {
-        "type": "d1",
-        "name": "DB"
+        "type": "plain_text",
+        "name": "CAREERS_EMAIL_ENABLED"
       },
       {
-        "type": "service",
-        "name": "PORTAL",
-        "service": "ln-portal"
-      },
-      {
-        "type": "r2_bucket",
-        "name": "RESUMES"
+        "type": "plain_text",
+        "name": "CAREERS_NOTIFY_TO"
       },
       {
         "type": "plain_text",
@@ -268,15 +255,19 @@
       },
       {
         "type": "plain_text",
-        "name": "CAREERS_EMAIL_ENABLED"
-      },
-      {
-        "type": "plain_text",
         "name": "RESERVE_NOTIFY_TO"
       },
       {
         "type": "plain_text",
-        "name": "CAREERS_NOTIFY_TO"
+        "name": "TURNSTILE_HOSTNAMES"
+      },
+      {
+        "type": "secret_text",
+        "name": "TURNSTILE_SECRET"
+      },
+      {
+        "type": "plain_text",
+        "name": "TURNSTILE_SITEKEY"
       }
     ],
     "crons": [],

@@ -21,7 +21,7 @@ function harness(opts = {}) {
       if (o.method === 'GET' && p.endsWith('/settings')) {
         st.calls.push('GET settings');
         if (opts.failSettingsGet && st.uploaded) throw new Error('settings unavailable');
-        if (opts.missingBinding && st.uploaded) return { result: { bindings: bindings.filter(b => b.name !== 'PORTAL'), compatibility_date: '2025-11-01' } };
+        if (opts.missingBinding && st.uploaded) return { result: { bindings: bindings.filter(b => b.name !== 'BREVO_API_KEY'), compatibility_date: '2025-11-01' } };
         return { result: { bindings, compatibility_date: '2025-11-01' } };
       }
       if (o.method === 'GET' && p.endsWith('/deployments')) return { result: { deployments: [{ versions: st.version }] } };
@@ -90,7 +90,7 @@ async function run(opts = {}) {
 {
   const { res, st } = await run({ missingBinding: true });
   assert.equal(res.ok, false, 'deploy fails');
-  assert.deepEqual(res.missing, [{ type: 'service', name: 'PORTAL' }]);
+  assert.deepEqual(res.missing, [{ type: 'secret_text', name: 'BREVO_API_KEY' }]);
   assert.equal(res.restored.versionOk, true);
   assert.equal(res.restored.schedulesOk, true);
   assert.deepEqual(st.schedules, ['0 9 * * *']);

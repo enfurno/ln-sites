@@ -6,13 +6,18 @@
 // Exit code 1 when any site differs from live.
 
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
-const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || '1dff9fd00b30d94667191b97494a1fbe';
+const TARGETS = JSON.parse(readFileSync(join(ROOT, 'tools/targets.json'), 'utf8'));
+// Default to the business account, the production target since 2027-01-01. On that account
+// only the sites listed in targets.json business.sites are compared; set CLOUDFLARE_ACCOUNT_ID
+// to the personal account to check the scripts still living there.
+const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || TARGETS.business.account_id;
+const IN_BUSINESS = ACCOUNT === TARGETS.business.account_id;
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
 const VERBOSE = process.argv.includes('--verbose');
 
@@ -64,11 +69,13 @@ async function main() {
 
   for (const [site, entry] of Object.entries(config)) {
     if (site.startsWith('_') || !entry?.worker || !entry?.worker_src) continue;
+    if (IN_BUSINESS && !TARGETS.business.sites.includes(site)) continue;
     if (seen.has(entry.worker_src)) continue;
     seen.add(entry.worker_src);
     targets.push({ site, worker: entry.worker, file: entry.worker_src });
   }
   for (const extra of EXTRA) {
+    if (IN_BUSINESS && extra.site === 'storage-api') continue;
     if (seen.has(extra.file)) continue;
     seen.add(extra.file);
     targets.push(extra);

@@ -1,7 +1,7 @@
 // node tools/mkdeploy2.mjs <dir> <site-or-worker> [worker-src.js]
 // Run from the repo root. Writes dep/s1-<worker>.js, dep/s2tpl-<worker>.js, dep/rollback-<worker>.js.
 // Asset config, bindings, and crons come only from tools/sites.config.json. Refuses to build if
-// run_worker_first or the ASSETS/PORTAL bindings are missing. Does not upload anything.
+// run_worker_first or the ASSETS binding is missing. Does not upload anything.
 // Allowlist of public extensions only; _headers is sent as config, not as a public file.
 import fs from 'fs';
 import path from 'path';

@@ -2,8 +2,11 @@ Feast Buffet + Taste of China generator. build.mjs reads worker.tpl.js, images/,
 
 ## Uploading (previews only)
 
-Two preview workers are served from this folder's output: `feast-preview` and
-`toc-preview`. They are **not** in `deploy.yml`, so merging here deploys nothing.
+Two preview workers are served from this folder's output in the business Cloudflare
+account: `feast-preview` (`feast-preview.loadednacho-agency.workers.dev`) and
+`toc-preview` (`toc-preview.loadednacho-agency.workers.dev`). They are **not** in
+`deploy.yml`, so merging here deploys nothing. Both the preview and production uploads
+use the business repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 - `node build.mjs` writes `dist/<brand>.js` and `dist/<brand>.meta.json` (worker name,
   bindings, compatibility date, byte size). The bundle and its metadata are always

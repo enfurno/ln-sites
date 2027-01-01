@@ -1,9 +1,10 @@
-# Second deploy target: NEW sites in the business Cloudflare account c430c37a5bc0fd4e33716cfb20cc8bd7.
-# Existing zones never move and stay in the personal account; see tools/targets.json and DEPLOY.md.
+# Agency target (new sites only) in the business Cloudflare account c430c37a5bc0fd4e33716cfb20cc8bd7.
+# Since 2027-01-01 the four live client sites deploy through deploy.yml with business as the
+# default target; this workflow stays for NEW sites, under the -agency suffix and its own gate.
+# See tools/targets.json and DEPLOY.md.
 #
-# Off by default. It runs only when the repository variable AGENCY_DEPLOY is exactly "on", so a
-# merge today deploys to the personal account only, exactly as before. Set that variable once the
-# agency secrets exist and the first new site is ready.
+# Off by default. It runs only when the repository variable AGENCY_DEPLOY is exactly "on".
+# Set that variable once the agency secrets exist and the first new site is ready.
 #
 # Required repository secrets (they do not exist yet):
 #   CLOUDFLARE_AGENCY_TOKEN       scoped to c430c37a…: Zone Read, DNS Edit, Workers Scripts Edit,

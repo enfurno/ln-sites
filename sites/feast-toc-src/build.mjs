@@ -127,19 +127,15 @@ const brands = {
     favicon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="8" fill="#B3261E"/><rect x="10" y="10" width="44" height="44" rx="5" fill="none" stroke="#F6E7C8" stroke-width="3"/></svg>',
   },
 };
-// Bindings written into each upload's metadata. Empty by default: today's output is unchanged.
-// A hand upload REPLACES the worker's bindings with this list, so when a worker needs a binding
-// (for example feast's DB and PORTAL for the catering and reservation intake), add it here and the
-// same upload that adds it is the one that keeps it. Do not add bindings here without approval.
+// Non-secret bindings written into each upload's metadata. Empty: the bundles are API-only since
+// the portal cutover (SITE_SUBMIT_SECRET is a secret_text binding kept across uploads with
+// keep_bindings), and the old personal D1/DB and PORTAL service do not exist in the business
+// account where every upload now lands. A hand upload replaces the worker's non-secret bindings
+// with this list, so a binding a worker really needs would go here and upload-prod.mjs would
+// require it back. Do not add bindings here without approval.
 const BINDINGS = {
-  'feast-preview': [
-    { type: 'd1', name: 'DB', id: 'eea44892-bb31-4980-9251-620614175930' },
-    { type: 'service', name: 'PORTAL', service: 'ln-portal', environment: 'production' },
-  ],
-  'toc-preview': [
-    { type: 'd1', name: 'DB', id: 'eea44892-bb31-4980-9251-620614175930' },
-    { type: 'service', name: 'PORTAL', service: 'ln-portal', environment: 'production' },
-  ],
+  'feast-preview': [],
+  'toc-preview': [],
 };
 // The build key is the preview worker name. Production workers are named differently on
 // Cloudflare (feast-loadednacho, tasteofchina-loadednacho) and this build never targets them:

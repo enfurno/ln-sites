@@ -5,14 +5,14 @@
 | Meiji | sites/meiji | meiji-loadednacho | https://meijiok.com, meiji.loadednacho.com |
 | Catfish Cove | sites/cove | catfishcove-preview | https://catfishcove.co |
 | CanRocks | sites/canrocks | canrocks-loadednacho | https://canrocks.loadednacho.com |
-| Feast Buffet (draft) | sites/feast | feast-preview | feast-preview.loadednacho.workers.dev |
-| Taste of China (draft) | sites/toc | toc-preview | toc-preview.loadednacho.workers.dev |
+| Feast Buffet (draft) | sites/feast | feast-preview | feast-preview.loadednacho-agency.workers.dev |
+| Taste of China (draft) | sites/toc | toc-preview | toc-preview.loadednacho-agency.workers.dev |
 | Feast/ToC generator | sites/feast-toc-src | — | — |
 | Rexter's Self Storage (preview) | sites/rexters | rexters-preview | rexters-preview.loadednacho.workers.dev |
 | Shared workers | shared/ (ln-portal, ln-media, short-redirect) | | |
 | Deploy tooling | tools/ | | |
 
-All sites are Cloudflare Workers with static assets. Production deploys for Loaded Nacho, Meiji, Catfish Cove, CanRocks and Rexter's run from GitHub Actions after a merge to `main`. See [DEPLOY.md](DEPLOY.md). That pipeline calls the Cloudflare API directly and does not use `wrangler deploy`. `sites/feast`, `sites/toc`, `sites/feast-toc-src`, and `shared/` are not deployed from git.
+All sites are Cloudflare Workers with static assets. Production deploys for Loaded Nacho, Meiji, Catfish Cove and CanRocks run from GitHub Actions after a merge to `main`, into the business Cloudflare account `c430c37a…`. Rexter's preview is still on the personal account and is not deployed by Actions. See [DEPLOY.md](DEPLOY.md). That pipeline calls the Cloudflare API directly and does not use `wrangler deploy`. `sites/feast`, `sites/toc`, `sites/feast-toc-src`, and `shared/` are not deployed from git.
 
 ## Outside the deploy pipeline
 

@@ -1,4 +1,9 @@
-# Upload the Feast Buffet and Taste of China previews.
+# Upload the Feast Buffet and Taste of China previews and production bundles.
+#
+# Both jobs use the business-account repository secrets CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID (account c430…): preview workers feast-preview/toc-preview and the
+# production workers feast-loadednacho/tasteofchina-loadednacho all live there. The
+# personal token is never in this workflow.
 #
 # Dispatch only. Nothing here runs on a push or a pull request, and merging a change
 # to sites/feast-toc-src still deploys nothing: these two previews are outside the
