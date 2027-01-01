@@ -114,6 +114,24 @@ personal account token stays out of Actions; deploying `rexters` by hand uses
 `CLOUDFLARE_PERSONAL_API_TOKEN` and `CLOUDFLARE_PERSONAL_ACCOUNT_ID`. Tokens and account ids are
 read from the environment and are not stored in the repo.
 
+## Legacy loyalty popup (`shared/ln-popup/worker.js`)
+
+The legacy site workers (`meiji`, `cove`, `canrocks`, `loadednacho`, and the Feast/Taste
+template) carry the shared loyalty popup module between `LN-POPUP:START` / `LN-POPUP:END`
+markers. Do not edit the block by hand: edit `shared/ln-popup/worker.js`, then run
+`node tools/popup.mjs --sync` (`node tools/popup.mjs --check` runs in PR pre-checks).
+
+- Server-side: reads `loyalty_popup` and `modules.loyalty` from the public `/api/site/<slug>`
+  payload (60s cache). When both are on, HTML responses get the popup CSS, markup and
+  `<script src="/ln-popup.js?v=1" defer></script>`; when either is off or the payload is
+  unreachable, the response is served byte-for-byte unchanged.
+- Routes: `GET /ln-popup.js` serves the popup client only while the popup is on (404
+  otherwise); `POST /api/loyalty` validates the form and forwards `loyalty-member` through
+  the shared submit client with `SITE_SUBMIT_SECRET` server-side.
+- No static page in `sites/<client>/public/` is changed; the popup is added at the worker.
+- Feast and Taste of China use the same module in `sites/feast-toc-src/worker.tpl.js` and
+  show the popup once Mother Sauce publishes their `/api/site/<slug>` payload.
+
 ## Storage admin (`sites/storage-api`)
 
 `sites/storage-api` is not one of the production sites above, so this workflow never deploys it; it is uploaded by hand. Its `/admin` dashboard shows tenant names, phone numbers and payment state, so it is gated by an `ADMIN_TOKEN` secret on the worker:
