@@ -80,6 +80,10 @@ for (const style of ['birthday', 'center', 'corner']) {
   assert.ok(injected.includes('<style data-ln-lp-css>') && injected.includes('data-ln-lp') && injected.includes('<script src="/ln-popup.js?v=1" defer></script>'));
   assert.ok(injected.indexOf('data-ln-lp-css') < injected.indexOf('</head>') && injected.indexOf('data-ln-lp') < injected.indexOf('</body>'));
   assert.equal(popup.lnpInject(injected, on, 'x'), injected, 'never injects twice');
+  const dollar = popup.lnpInject('<html><head></head><body><p>x</p></body></html>',
+    payloadFor({ slug: 'x', locations: [] }, { loyalty_popup: popupCfg({ heading: 'Save $& today $$ $1' }) }), 'x');
+  assert.ok(dollar.includes('Save $&amp; today $$ $1'), 'payload copy with $ patterns is inserted literally');
+  assert.equal((dollar.match(/<\/body>/g) || []).length, 1, 'payload copy cannot duplicate the body close tag');
   const client = popup.lnpClient();
   assert.ok(client.includes('ms_lp_seen:') && client.includes('ms_lp_joined:') && client.includes('ms_lp_session:'), 'storage keys');
   assert.ok(client.includes("q.has('ln_preview')") && client.includes("q.has('ln_test')"), 'preview/test suppression');
@@ -418,6 +422,18 @@ for (const site of [...legacySites, ...feastSites]) {
     const up500 = await apiPost(worker, site, good(site), env);
     assert.equal(up500.status, 503, site.key + ' upstream 500 maps to 503');
   }
+}
+
+// E2. loadednacho (no lnBridge) memoizes a failed payload lookup briefly instead of waiting on every page
+{
+  const { calls, state } = mockPortal();
+  state.sitePayload = null;
+  const site = legacySites.find(s => s.key === 'loadednacho');
+  const worker = await freshWorker(site.file);
+  const env = envFor(site);
+  await get(worker, site, '/', env);
+  await get(worker, site, '/', env);
+  assert.equal(calls.filter(c => c.path === '/api/site/loadednacho').length, 1, 'failed payload lookup is negatively memoized');
 }
 
 // F. Static page files untouched on disk (no rebuilds) and every worker carries the shared block

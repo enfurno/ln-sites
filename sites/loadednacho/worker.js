@@ -628,6 +628,7 @@ export async function lnpLoad(env, slug) {
     }
   } catch (e) { }
   if (data) { LNP_MEMO.set(k, { t: now, v: data }); return data; }
+  if (!hit) LNP_MEMO.set(k, { t: now, v: null });
   return hit ? hit.v : null;
 }
 
@@ -636,9 +637,10 @@ export function lnpInject(html, data, slug) {
   const style = '<style data-ln-lp-css>' + lnpCss() + '</style>';
   const block = lnpMarkup(data, slug) + '<script src="/ln-popup.js?v=1" defer></script>';
   let out = html;
-  if (out.includes('</head>')) out = out.replace('</head>', style + '</head>');
+  // Function replacers so payload copy such as "$&" is inserted literally.
+  if (out.includes('</head>')) out = out.replace('</head>', () => style + '</head>');
   else out = style + out;
-  if (out.includes('</body>')) out = out.replace('</body>', block + '</body>');
+  if (out.includes('</body>')) out = out.replace('</body>', () => block + '</body>');
   else out += block;
   return out;
 }
